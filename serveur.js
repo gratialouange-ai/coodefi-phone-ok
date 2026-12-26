@@ -1,0 +1,167 @@
+const http = require('http'), https = require('https'), fs = require('fs'), path = require('path'), crypto = require('crypto');
+const { WebSocketServer } = require('ws');
+const ADMIN = process.env.ADMIN_PASSWORD, PORT = process.env.PORT || 3000;
+if (!ADMIN || ADMIN.length < 8) { console.error('Définissez ADMIN_PASSWORD (8 caractères minimum).'); process.exit(1); }
+const FICHIER = process.env.DATA || path.join(__dirname, 'donnees.json');
+const db = fs.existsSync(FICHIER) ? JSON.parse(fs.readFileSync(FICHIER)) : { users: {}, appels: [] };
+const sauver = () => { fs.writeFileSync(FICHIER + '.tmp', JSON.stringify(db)); fs.renameSync(FICHIER + '.tmp', FICHIER); };
+const hacher = (mdp, sel) => crypto.scryptSync(mdp, sel, 32).toString('hex');
+const egal = (a, b) => crypto.timingSafeEqual(crypto.createHash('sha256').update(a).digest(), crypto.createHash('sha256').update(b).digest());
+db.conso ||= {}; db.positions ||= {};
+const debits = new Map(), jour = () => new Date().toISOString().slice(0, 10);
+function compter(u, env, recu) {
+  const j = db.conso[jour()] ||= {}, c = j[u] ||= { env: 0, recu: 0 };
+  c.env += env; c.recu += recu;
+}
+// Derrière Caddy (local), l'adresse réelle du visiteur est dans X-Forwarded-For
+const adresse = req => { const a = req.socket.remoteAddress; return /^(::1|(::ffff:)?127\.)/.test(a) ? String(req.headers['x-forwarded-for'] || a).split(',').pop().trim() : a; };
+const ice = process.env.TURN_URL ? [{ urls: process.env.TURN_URL, username: process.env.TURN_USER, credential: process.env.TURN_PASS }] : [];
+const enLigne = new Map(), attente = new Map(), salles = new Map(), echecs = new Map();
+
+// 10 échecs par adresse : blocage de 5 minutes
+const bloque = ip => { const e = echecs.get(ip); return e && e.n >= 10 && Date.now() - e.t < 3e5; };
+const echec = ip => { const e = echecs.get(ip); echecs.set(ip, { n: e && Date.now() - e.t < 3e5 ? e.n + 1 : 1, t: Date.now() }); };
+
+const envoyer = (u, m) => { const ws = enLigne.get(u); if (ws) { const t = JSON.stringify(m); compter(u, 0, Buffer.byteLength(t)); ws.send(t); } return !!ws; };
+function livrer(u, m) {
+  if (envoyer(u, m)) return;
+  const file = attente.get(u) || [];
+  file.push(m); attente.set(u, file.slice(-100));
+}
+const annuaire = () => { for (const u of enLigne.keys()) envoyer(u, { t: 'annuaire', liste: Object.keys(db.users).map(n => ({ n, nom: db.users[n].nom, ligne: enLigne.has(n) })) }); };
+
+/* Appels : une salle regroupe les participants d'un appel ou d'une réunion */
+function cloturer(id) {
+  const s = salles.get(id);
+  clearTimeout(s.minuteur);
+  for (const u of new Set([...s.membres, ...s.invites])) envoyer(u, { t: 'fin', salle: id });
+  s.log.statut = s.log.repondu ? 'terminé' : 'manqué';
+  s.log.duree = s.log.repondu ? Math.round((Date.now() - s.log.repondu) / 1000) : 0;
+  salles.delete(id); sauver();
+}
+function quitter(u) {
+  for (const [id, s] of salles) {
+    if (!s.membres.delete(u) && !s.invites.has(u)) continue;
+    s.invites.delete(u);
+    for (const v of s.membres) envoyer(v, { t: 'parti', salle: id, de: u });
+    if (s.membres.size === 0 || (s.membres.size === 1 && s.invites.size === 0)) cloturer(id);
+  }
+}
+const occupe = u => [...salles.values()].some(s => s.membres.has(u) || s.invites.has(u));
+
+function traiter(u, m) {
+  const num = v => Number.isFinite(v) && v >= 0 && v < 1e9 ? v : 0;
+  if (m.t === 'stats') {
+    const e = num(m.env), r = num(m.recu);
+    compter(u, e, r); debits.set(u, { kbps: Math.round((e + r) * 8 / 5000), t: Date.now() });
+  } else if (m.t === 'position') {
+    if (Number.isFinite(m.lat) && Math.abs(m.lat) <= 90 && Number.isFinite(m.lon) && Math.abs(m.lon) <= 180)
+      db.positions[u] = { lat: m.lat, lon: m.lon, precision: num(m.precision), date: new Date().toISOString() };
+  } else if (m.t === 'msg' || m.t === 'diffuser') {
+    const texte = typeof m.texte === 'string' ? m.texte.slice(0, 5000) : undefined;
+    const f = m.fichier && typeof m.fichier.url === 'string' && m.fichier.url.startsWith('data:') && m.fichier.url.length < 3e6
+      ? { nom: String(m.fichier.nom).slice(0, 200), url: m.fichier.url } : undefined;
+    if (!texte && !f) return;
+    if (m.t === 'msg') { if (db.users[m.to]) livrer(m.to, { t: 'msg', de: u, texte, fichier: f }); return; }
+    if (!db.users[u].diffusion) return envoyer(u, { t: 'info', texte: 'Diffusion non autorisée.' });
+    for (const v of Object.keys(db.users)) if (v !== u) livrer(v, { t: 'msg', de: u, texte, fichier: f, diffusion: true });
+    envoyer(u, { t: 'info', texte: 'Message envoyé à tout le monde.' });
+  } else if (m.t === 'inviter') {
+    const cibles = [...new Set([].concat(m.to))].filter(v => v !== u && enLigne.has(v) && !occupe(v)).slice(0, 5);
+    if (occupe(u)) return;
+    const log = { de: u, vers: [].concat(m.to).slice(0, 5).map(String), video: !!m.video, debut: new Date().toISOString(), statut: 'en cours', duree: 0 };
+    db.appels.push(log); db.appels = db.appels.slice(-5000);
+    if (!cibles.length) { log.statut = 'indisponible'; sauver(); return envoyer(u, { t: 'fin', info: 'Correspondant hors ligne ou occupé.' }); }
+    const id = crypto.randomUUID();
+    const s = { membres: new Set([u]), invites: new Set(cibles), log };
+    s.minuteur = setTimeout(() => { for (const v of s.invites) envoyer(v, { t: 'fin', salle: id }); s.invites.clear(); if (s.membres.size < 2) cloturer(id); }, 40000);
+    salles.set(id, s); sauver();
+    envoyer(u, { t: 'salle', salle: id });
+    for (const v of cibles) envoyer(v, { t: 'appel', salle: id, de: u, video: !!m.video });
+  } else if (m.t === 'accepter') {
+    const s = salles.get(m.salle);
+    if (!s || !s.invites.delete(u)) return envoyer(u, { t: 'fin', salle: m.salle });
+    envoyer(u, { t: 'membres', salle: m.salle, liste: [...s.membres] });
+    s.membres.add(u); s.log.repondu ||= Date.now();
+  } else if (m.t === 'signal') {
+    const s = salles.get(m.salle);
+    if (s && s.membres.has(u) && s.membres.has(m.to)) envoyer(m.to, { t: 'signal', salle: m.salle, de: u, data: m.data });
+  } else if (m.t === 'quitter') quitter(u);
+}
+
+/* Administration */
+async function api(req, res) {
+  const rep = (code, obj, type) => { res.writeHead(code, { 'Content-Type': type || 'application/json; charset=utf-8', 'X-Frame-Options': 'DENY', 'Cache-Control': 'no-store' }); res.end(type ? obj : JSON.stringify(obj)); };
+  if (req.method === 'GET' && req.url === '/') return rep(200, fs.readFileSync(path.join(__dirname, 'admin.html')), 'text/html; charset=utf-8');
+  if (req.method === 'GET' && req.url === '/telecharger') {
+    const exe = path.join(__dirname, 'telecharger', 'COODEFI-PHONE-Setup.exe');
+    if (!fs.existsSync(exe)) return rep(404, { erreur: 'Installateur absent.' });
+    res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': fs.statSync(exe).size, 'Content-Disposition': 'attachment; filename="COODEFI-PHONE-Setup.exe"' });
+    return fs.createReadStream(exe).pipe(res);
+  }
+  const ip = adresse(req);
+  if (bloque(ip)) return rep(429, { erreur: 'Trop d’essais. Attendez 5 minutes.' });
+  if (!egal(String(req.headers['x-admin'] || ''), encodeURIComponent(ADMIN))) { echec(ip); return rep(401, { erreur: 'Mot de passe administrateur incorrect.' }); }
+  if (req.method === 'GET' && req.url === '/api/users') return rep(200, Object.entries(db.users).map(([n, x]) => ({ n, diffusion: x.diffusion, ligne: enLigne.has(n) })));
+  if (req.method === 'GET' && req.url === '/api/etat') return rep(200, {
+    users: Object.entries(db.users).map(([n, x]) => ({ n, nom: x.nom || '', diffusion: x.diffusion, ligne: enLigne.has(n), position: db.positions[n],
+      env: 0, recu: 0, ...db.conso[jour()]?.[n], kbps: Date.now() - (debits.get(n)?.t || 0) < 12000 ? debits.get(n).kbps : 0 })),
+    actifs: [...salles].map(([id, s]) => ({ id, de: s.log.de, membres: [...s.membres], invites: [...s.invites], video: s.log.video, debut: s.log.debut })),
+    appels: db.appels.slice(-1000).reverse() });
+  if (req.method === 'POST' && req.url.startsWith('/api/couper/')) {
+    const id = req.url.slice(12);
+    if (salles.has(id)) cloturer(id);
+    return rep(200, { ok: true });
+  }
+  if (req.url !== '/api/users' || !['POST', 'DELETE'].includes(req.method)) return rep(404, { erreur: 'Introuvable' });
+  let corps = '';
+  for await (const c of req) { corps += c; if (corps.length > 1e4) return req.destroy(); }
+  let d; try { d = JSON.parse(corps); } catch { return rep(400, { erreur: 'Données invalides' }); }
+  const n = String(d.n || '');
+  if (n.toLowerCase() === 'admin' || !/^(?!__)[\w.-]{2,30}$/.test(n)) return rep(400, { erreur: 'Nom : 2 à 30 lettres, chiffres, points ou tirets.' });
+  const x = Object.hasOwn(db.users, n) ? db.users[n] : null;
+  const couper = () => { quitter(n); enLigne.get(n)?.close(4001); };
+  if (req.method === 'DELETE') { couper(); delete db.users[n]; delete db.positions[n]; attente.delete(n); }
+  else {
+    if (d.nouveau && x) return rep(409, { erreur: 'Cet utilisateur existe déjà.' });
+    if ((!x || d.mdp) && String(d.mdp || '').length < 6) return rep(400, { erreur: 'Mot de passe : 6 caractères minimum.' });
+    const user = x || (db.users[n] = { diffusion: false });
+    if (d.mdp) { user.sel = crypto.randomBytes(16).toString('hex'); user.hash = hacher(String(d.mdp), user.sel); if (x) couper(); }
+    if (typeof d.nom === 'string') user.nom = d.nom.trim().slice(0, 60);
+    if (typeof d.diffusion === 'boolean') { user.diffusion = d.diffusion; envoyer(n, { t: 'droits', diffusion: d.diffusion }); }
+  }
+  sauver(); annuaire(); rep(200, { ok: true });
+}
+
+const tls = process.env.CERT && { cert: fs.readFileSync(process.env.CERT), key: fs.readFileSync(process.env.KEY) };
+const serveur = tls ? https.createServer(tls, api) : http.createServer(api);
+const wss = new WebSocketServer({ server: serveur, maxPayload: 4e6 }).on('connection', (ws, req) => {
+  let u;
+  const delai = setTimeout(() => u || ws.close(), 10000);
+  ws.on('error', () => {});
+  ws.vivant = true; ws.on('pong', () => ws.vivant = true);
+  ws.on('message', brut => {
+    try {
+      const m = JSON.parse(brut);
+      if (u) { if (enLigne.get(u) !== ws) return; compter(u, brut.length, 0); return traiter(u, m); }
+      const ip = adresse(req), x = Object.hasOwn(db.users, m.user) && db.users[m.user];
+      if (bloque(ip) || m.t !== 'login' || !x || !egal(hacher(String(m.pass), x.sel), x.hash)) { echec(ip); return ws.close(4003); }
+      u = m.user; clearTimeout(delai);
+      enLigne.get(u)?.close(4002); quitter(u); enLigne.set(u, ws);
+      envoyer(u, { t: 'ok', diffusion: x.diffusion, ice }); annuaire();
+      for (const msg of attente.get(u) || []) envoyer(u, msg);
+      attente.delete(u);
+    } catch (e) { console.error(e.message); }
+  });
+  ws.on('close', () => { if (u && enLigne.get(u) === ws) { quitter(u); enLigne.delete(u); annuaire(); } });
+});
+wss.on('error', () => {});
+serveur.on('error', e => console.error(e.message));
+serveur.listen(PORT, () => {
+  setInterval(() => {
+    for (const ws of wss.clients) { if (!ws.vivant) ws.terminate(); else { ws.vivant = false; ws.ping(); } }
+    sauver();
+  }, 30000);
+  console.log(`COODEFI serveur : ${tls ? 'https' : 'http'}://localhost:${PORT}`);
+});
+module.exports = serveur;

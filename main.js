@@ -1,6 +1,6 @@
 const { app, BrowserWindow, ipcMain, safeStorage, Notification, dialog } = require('electron');
 const { execFile } = require('child_process');
-const fs = require('fs'), path = require('path');
+const fs = require('fs'), path = require('path'), os = require('os'), dgram = require('dgram');
 let win, quitting = false;
 const file = () => path.join(app.getPath('userData'), 'compte.bin');
 
@@ -16,6 +16,8 @@ else app.whenReady().then(() => {
                       autoplayPolicy: 'no-user-gesture-required' }
   });
   win.loadFile('index.html');
+  const connu = lireCle();
+  if (connu) demarrer(connu).catch(e => dialog.showErrorBox('Serveur COODEFI', e.message));
   // Mises à jour automatiques depuis GitHub (version installée)
   if (app.isPackaged) {
     const { autoUpdater } = require('electron-updater');
@@ -47,6 +49,67 @@ ipcMain.handle('position', () => new Promise(ok => {
     ok(!e && Number.isFinite(lon) ? { lat, lon, precision: precision || 0 } : null);
   });
 }));
+/* Serveur intégré : ce poste devient le serveur à la première connexion « admin » */
+const PORT = 3000, cle = () => path.join(app.getPath('userData'), 'serveur.bin');
+let lancement;
+const lireCle = () => { try { return safeStorage.decryptString(fs.readFileSync(cle())); } catch { return null; } };
+function demarrer(mdp) {
+  return lancement ||= new Promise((ok, echec) => {
+    const data = path.join(app.getPath('userData'), 'donnees.json'), ancien = 'C:\\COODEFI\\serveur\\donnees.json';
+    if (!fs.existsSync(data) && fs.existsSync(ancien)) fs.copyFileSync(ancien, data);
+    Object.assign(process.env, { ADMIN_PASSWORD: mdp, PORT: String(PORT), DATA: data });
+    const srv = require('./serveur.js');
+    srv.once('listening', () => { annoncer(); ok(); });
+    srv.once('error', e => { delete require.cache[require.resolve('./serveur.js')]; lancement = null; echec(e); });
+  });
+}
+/* Découverte du serveur sur le réseau local (UDP 3001) */
+function annoncer() {
+  const s = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+  s.on('error', e => console.error(e.message));
+  s.on('message', (m, r) => { if (String(m) === 'COODEFI?') s.send(`COODEFI!${PORT}`, r.port, r.address); });
+  s.bind(3001);
+}
+ipcMain.handle('trouver', () => new Promise(ok => {
+  if (lireCle()) return ok(`ws://localhost:${PORT}`);
+  const s = dgram.createSocket('udp4');
+  let fini = false;
+  const finir = v => { if (fini) return; fini = true; clearTimeout(t); s.close(); ok(v); };
+  const t = setTimeout(() => finir(''), 2500);
+  s.on('error', () => finir(''));
+  s.on('message', (m, r) => { const [mot, port] = String(m).split('!'); if (mot === 'COODEFI' && Number(port)) finir(`ws://${r.address}:${Number(port)}`); });
+  s.bind(() => {
+    s.setBroadcast(true);
+    const diffusions = Object.values(os.networkInterfaces()).flat().filter(i => i.family === 'IPv4' && !i.internal)
+      .map(i => i.address.split('.').map((o, k) => o | (~i.netmask.split('.')[k] & 255)).join('.'));
+    for (const a of new Set(['255.255.255.255', ...diffusions])) s.send('COODEFI?', 3001, a, () => {});
+  });
+}));
+ipcMain.handle('admin', async (_, { mdp, serveur }) => {
+  try {
+    const miennes = ['localhost', '127.0.0.1', ...Object.values(os.networkInterfaces()).flat().map(i => i.address)];
+    const hote = serveur ? new URL(serveur).hostname : 'localhost';
+    let url = serveur.replace(/^ws/, 'http');
+    if (miennes.includes(hote)) {
+      if (mdp.length < 8) return { erreur: 'Mot de passe admin : 8 caractères minimum.' };
+      const connu = lireCle();
+      if (connu && connu !== mdp) return { erreur: 'Mot de passe admin incorrect.' };
+      if (!connu) {
+        const { response } = await dialog.showMessageBox(win, { message: 'Ce poste va devenir le serveur COODEFI, avec ce mot de passe admin.', buttons: ['Confirmer', 'Annuler'], cancelId: 1 });
+        if (response !== 0) return { erreur: 'Annulé.' };
+      }
+      await demarrer(mdp);
+      if (!connu) fs.writeFileSync(cle(), safeStorage.encryptString(mdp));
+      url = `http://localhost:${PORT}`;
+    }
+    const w = new BrowserWindow({ width: 1100, height: 760, title: 'Administration COODEFI', autoHideMenuBar: true });
+    await w.loadURL(url);
+    await w.webContents.executeJavaScript(`document.getElementById('admin').value=${JSON.stringify(mdp)};document.getElementById('ouvrir').click()`);
+    return { ips: Object.values(os.networkInterfaces()).flat().filter(i => i.family === 'IPv4' && !i.internal).map(i => i.address), local: miennes.includes(hote) };
+  } catch (e) {
+    return { erreur: e.code === 'EADDRINUSE' ? 'Le port 3000 est occupé : fermez la fenêtre noire demarrer-serveur.' : 'Serveur inaccessible : ' + e.message };
+  }
+});
 ipcMain.on('quit', () => app.quit());
 ipcMain.handle('save', (_, data) => {
   if (data && safeStorage.isEncryptionAvailable())

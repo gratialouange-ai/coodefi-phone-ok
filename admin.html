@@ -1,0 +1,59 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Administration COODEFI PHONE</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>body{margin:0;font-family:"Segoe UI",sans-serif;background:#f4f7fd;color:#14213d}header{background:#0b2f7a;color:#fff;padding:14px 20px;border-bottom:5px solid #ffc814}header b{font-size:20px;margin-right:20px}
+input,button{padding:8px 11px;border:1px solid #c9d4ec;border-radius:7px;margin:2px}button{background:#fff;cursor:pointer;font-weight:600}nav button.actif,.or{background:#ffc814;border-color:#ffc814}
+main{padding:18px;overflow-x:auto}table{width:100%;border-collapse:collapse;background:#fff;margin-bottom:16px}td,th{padding:8px;border-bottom:1px solid #e1e8f5;text-align:left}
+#tuiles{display:flex;flex-wrap:wrap;gap:12px}#tuiles div{background:#0b2f7a;color:#fff;border-radius:12px;padding:16px 22px;min-width:170px}#tuiles b{display:block;font-size:28px;color:#ffc814}#carte{height:65vh}[hidden]{display:none!important}meter{width:160px}</style></head><body>
+<header><b>Administration COODEFI PHONE</b><nav id="nav" hidden></nav></header><main>
+<div id="porte"><input id="admin" type="password" placeholder="Mot de passe administrateur"><button class="or" id="ouvrir">Ouvrir</button></div>
+<p id="info" role="status"></p>
+<section id="bord" hidden><div id="tuiles"></div><h3>Appels en cours</h3><table id="actifs"></table></section>
+<section id="utilisateurs" hidden><input id="n" placeholder="Utilisateur (ex. 0001)"><input id="nom" placeholder="Nom complet"><input id="mdp" type="password" placeholder="Mot de passe"><button class="or" id="creer">Créer</button><table id="users"></table></section>
+<section id="appels" hidden><input id="filtre" placeholder="Rechercher un nom, une date, un statut"><button id="csv">Exporter en CSV</button><table id="journal"></table></section>
+<section id="bande" hidden><p>Consommation d’aujourd’hui (jour UTC)</p><table id="conso"></table></section>
+<section id="positions" hidden><div id="carte"></div></section>
+</main><script>
+const $=i=>document.getElementById(i);let cle='',etat,carte,reperes,cadre=false;
+async function api(url,method='GET',corps){
+  const r=await fetch(url,{method,headers:{'X-Admin':encodeURIComponent(cle)},body:corps&&JSON.stringify(corps)});
+  const d=await r.json();if(!r.ok){$('info').textContent=d.erreur;throw Error(d.erreur)}return d;
+}
+const el=(tag,c=[])=>{const e=document.createElement(tag);e.append(...[].concat(c));return e};
+const bouton=(t,f)=>{const b=el('button',t);b.onclick=f;return b};
+const table=(id,titres,lignes)=>$(id).replaceChildren(el('tr',titres.map(t=>el('th',t))),...lignes.map(l=>el('tr',l.map(c=>el('td',c)))));
+const taille=o=>o>1e6?(o/1e6).toFixed(1)+' Mo':(o/1e3).toFixed(1)+' ko';
+const quand=d=>new Date(d).toLocaleString('fr');
+const changer=async(m,c)=>{$('info').textContent='';try{await api('/api/users',m,c)}finally{charger()}};
+const qui=n=>{const x=etat.users.find(u=>u.n===n);return x?.nom?x.nom+' ('+n+')':n};
+const lignesAppels=()=>etat.appels.map(a=>[quand(a.debut),qui(a.de),a.vers.map(qui).join(', '),a.video?'Vidéo':'Audio',a.statut,a.duree+' s']).filter(l=>l.join(' ').toLowerCase().includes($('filtre').value.toLowerCase()));
+const colonnes=['Date','Appelant','Destinataires','Type','Statut','Durée'];
+function dessiner(){
+  const u=etat.users,total=u.reduce((s,x)=>s+x.env+x.recu,0);
+  $('tuiles').replaceChildren(...[[u.filter(x=>x.ligne).length+' / '+u.length,'utilisateurs en ligne'],[etat.actifs.length,'appels en cours'],[etat.appels.filter(a=>new Date(a.debut).toDateString()===new Date().toDateString()).length,'appels aujourd’hui'],[taille(total),'volume du jour']].map(([v,t])=>el('div',[el('b',String(v)),t])));
+  table('actifs',['Début','Appelant','En ligne','Sonne chez','Type',''],etat.actifs.map(a=>[quand(a.debut),a.de,a.membres.join(', '),a.invites.join(', '),a.video?'Vidéo':'Audio',bouton('Couper',async()=>{if(confirm('Couper cet appel ?')){await api('/api/couper/'+a.id,'POST');charger()}})]));
+  table('users',['Utilisateur','Nom complet','État','Message à tous','Actions'],u.map(x=>{const c=el('input');c.type='checkbox';c.checked=x.diffusion;c.onchange=()=>changer('POST',{n:x.n,diffusion:c.checked});
+    return[x.n,el('span',[x.nom||'—',bouton('Modifier',()=>{const nom=$('nom').value.trim();if(!nom){$('info').textContent='Tapez le nom dans la case Nom complet en haut, puis recliquez sur Modifier.';$('nom').focus();return}$('nom').value='';changer('POST',{n:x.n,nom})})]),x.ligne?'En ligne':'Hors ligne',c,el('span',[bouton('Changer le mot de passe',()=>{const mdp=$('mdp').value;if(!mdp){$('info').textContent='Tapez le nouveau mot de passe dans la case Mot de passe en haut, puis recliquez.';$('mdp').focus();return}$('mdp').value='';changer('POST',{n:x.n,mdp})}),bouton('Supprimer',()=>{if(confirm('Supprimer '+x.n+' ?'))changer('DELETE',{n:x.n})})])]}));
+  table('journal',colonnes,lignesAppels());
+  const max=Math.max(1,...u.map(x=>x.env+x.recu));
+  table('conso',['Utilisateur','Débit d’appel actuel','Envoyé','Reçu','Part'],[...u].sort((a,b)=>b.env+b.recu-a.env-a.recu).map(x=>{const m=el('meter');m.max=max;m.value=x.env+x.recu;return[x.n,x.kbps+' kbit/s',taille(x.env),taille(x.recu),m]}));
+  situer();
+}
+function situer(){
+  if($('positions').hidden||!window.L)return;
+  if(!carte){carte=L.map('carte').setView([-4.32,15.31],11);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(carte);reperes=L.layerGroup().addTo(carte)}
+  reperes.clearLayers();const points=[];
+  for(const x of etat.users){const p=x.position;if(!p)continue;points.push([p.lat,p.lon]);
+    L.circle([p.lat,p.lon],{radius:p.precision,color:'#0b2f7a'}).addTo(reperes);
+    L.circleMarker([p.lat,p.lon],{radius:8,color:'#0b2f7a',fillColor:'#ffc814',fillOpacity:1}).bindTooltip(el('span',x.n+' · ±'+Math.round(p.precision)+' m · '+quand(p.date)),{permanent:true}).addTo(reperes)}
+  if(points.length&&!cadre){carte.fitBounds(points,{maxZoom:16});cadre=true}
+}
+async function charger(){etat=await api('/api/etat');dessiner()}
+function voir(id){for(const s of document.querySelectorAll('section'))s.hidden=s.id!==id;for(const b of $('nav').children)b.className=b.dataset.v===id?'actif':'';if(carte)carte.invalidateSize();situer()}
+for(const [id,t] of [['bord','Tableau de bord'],['utilisateurs','Utilisateurs'],['appels','Appels'],['bande','Bande passante'],['positions','Carte']]){const b=bouton(t,()=>voir(id));b.dataset.v=id;$('nav').append(b)}
+$('ouvrir').onclick=async()=>{cle=$('admin').value;$('info').textContent='';await charger();$('porte').hidden=true;$('nav').hidden=false;voir('bord');setInterval(charger,5000)};
+$('creer').onclick=async()=>{await changer('POST',{n:$('n').value.trim(),nom:$('nom').value,mdp:$('mdp').value,nouveau:true});$('nom').value='';$('mdp').value=''};
+$('filtre').oninput=()=>table('journal',colonnes,lignesAppels());
+$('csv').onclick=()=>{const texte=[colonnes,...lignesAppels()].map(l=>l.map(c=>'"'+String(c).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"').join(';')).join('\r\n');
+  const a=el('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+texte],{type:'text/csv'}));a.download='appels-coodefi.csv';a.click()};
+</script></body></html>

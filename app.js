@@ -4,10 +4,22 @@ const SLOGAN = 'Votre slogan COODEFI ici';
 let ice = [], relance, ws, compte, actif, annuaire = [], appel, flux, sonnerie, enregistreur;
 const dire = o => ws?.readyState === 1 && ws.send(JSON.stringify(o));
 
-function connecter() {
+let recherche = false, dernier = '';
+const nomDe = n => annuaire.find(c => c.n === n)?.nom || n;
+async function connecter() {
   clearTimeout(relance);
-  if (ws && ws.readyState < 2) return;
-  compte = { user: $('user').value.trim(), pass: $('pass').value, serveur: $('serveur').value.trim() };
+  if (recherche || (ws && ws.readyState < 2)) return;
+  recherche = true;
+  $('erreur').textContent = 'Recherche du serveur…';
+  const adresse = $('serveur').value.trim() || await window.bureau.trouver() || dernier;
+  recherche = false;
+  if (!adresse) {
+    $('serveur').hidden = false;
+    $('erreur').textContent = 'Serveur introuvable. Vérifiez le réseau ou saisissez son adresse.';
+    relance = setTimeout(connecter, 4000);
+    return;
+  }
+  compte = { user: $('user').value.trim(), pass: $('pass').value, serveur: adresse };
   $('erreur').textContent = '';
   try { ws = new WebSocket(compte.serveur); } catch { $('erreur').textContent = 'Adresse du serveur invalide.'; return; }
   ws.onopen = () => dire({ t: 'login', user: compte.user, pass: compte.pass });
@@ -41,7 +53,7 @@ async function recevoir(m) {
     if (m.diffusion) window.bureau.ring(true), setTimeout(() => appel?.entrant || window.bureau.ring(false), 2000);
   } else if (m.t === 'appel') {
     appel = { salle: m.salle, video: m.video, entrant: true };
-    montrer(m.de, 'Appel ' + (m.video ? 'vidéo' : 'audio') + ' entrant'); sonner('entrant');
+    montrer(nomDe(m.de), 'Appel ' + (m.video ? 'vidéo' : 'audio') + ' entrant'); sonner('entrant');
   } else if (m.t === 'salle') { if (appel) appel.salle = m.salle; else dire({ t: 'quitter' }); }
   else if (m.t === 'fin') { if (appel && (!m.salle || m.salle === appel.salle)) { finir(); if (m.info) alert(m.info); } }
   else if (!appel || m.salle !== appel.salle) return;
@@ -105,7 +117,7 @@ function signal(n, d) {
 }
 async function appeler(cibles, video) {
   if (appel || !cibles.length) return;
-  appel = { video }; montrer(cibles.join(', '), 'Appel en cours…');
+  appel = { video }; montrer(cibles.map(nomDe).join(', '), 'Appel en cours…');
   try { if (await capter()) { sonner('retour'); dire({ t: 'inviter', to: cibles, video }); } }
   catch { finir(); alert(video ? 'Micro ou caméra inaccessible.' : 'Micro inaccessible.'); }
 }
@@ -124,11 +136,11 @@ function basculer(type, id, nom) {
 }
 
 /* Messagerie */
-function ouvrir(n) { actif = n; neufs.delete(n); $('titre').textContent = n; liste(); dessiner(); }
+function ouvrir(n) { actif = n; neufs.delete(n); $('titre').textContent = nomDe(n); liste(); dessiner(); }
 function liste() {
   $('contacts').replaceChildren(...annuaire.filter(c => c.n !== compte.user).map(c => {
     const b = document.createElement('button');
-    b.textContent = c.n + (c.ligne ? '  (en ligne)' : '');
+    b.textContent = (c.nom ? `${c.nom} (${c.n})` : c.n) + (c.ligne ? '  (en ligne)' : '');
     b.className = (c.n === actif ? 'actif' : '') + (neufs.has(c.n) ? ' neuf' : '');
     b.onclick = () => { ouvrir(c.n); onglet('messages'); }; return b;
   }));
@@ -175,7 +187,14 @@ async function vocal() {
 }
 
 /* Boutons */
-$('entrer').onclick = () => { if (!ws || ws.readyState > 1) connecter(); };
+async function administrer() {
+  $('erreur').textContent = 'Ouverture de l’administration…';
+  const r = await window.bureau.admin({ mdp: $('pass').value, serveur: $('serveur').value.trim() || await window.bureau.trouver() });
+  if (r.erreur) return $('erreur').textContent = r.erreur;
+  $('user').value = $('pass').value = '';
+  $('erreur').textContent = r.local ? 'Serveur actif. Les autres PC le trouvent automatiquement. Adresse de secours : ' + r.ips.map(i => `ws://${i}:3000`).join(' ou ') : 'Administration ouverte.';
+}
+$('entrer').onclick = () => { if ($('user').value.trim().toLowerCase() === 'admin') return administrer(); if (!ws || ws.readyState > 1) connecter(); };
 const saisis = () => $('numero').value.split(',').map(x => x.trim()).filter(Boolean);
 const cibles = () => saisis().length ? saisis() : actif ? [actif] : [];
 $('audio').onclick = () => appeler(cibles(), false);
@@ -243,6 +262,7 @@ $('sortir').onclick = async () => { await window.bureau.save(null); location.rel
 $('quitter').onclick = () => window.bureau.quit();
 window.bureau.load().then(c => {
   if (!c?.serveur) return;
-  for (const k of ['user', 'pass', 'serveur']) $(k).value = c[k];
+  dernier = c.serveur;
+  for (const k of ['user', 'pass']) $(k).value = c[k];
   connecter();
 });
