@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><title>COODEFI PHONE</title>
+<style>
+:root{--bleu:#0b2f7a;--nuit:#061c4d;--jaune:#ffc814}
+*{box-sizing:border-box;margin:0;font-family:"Segoe UI",system-ui,sans-serif}
+html,body{height:100%;background:var(--nuit);color:#fff}
+[hidden]{display:none!important}
+input,button{font-size:15px;border-radius:12px;border:1px solid #ffffff40;padding:11px 12px;background:#ffffff14;color:#fff;min-width:0}
+input::placeholder{color:#b9c7ea}
+button{cursor:pointer;font-weight:600}button:active{transform:scale(.95)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--jaune)}
+.or{background:var(--jaune);border-color:var(--jaune);color:var(--nuit)}
+.rouge{background:#d32f2f}
+.marque{font-size:24px;font-weight:800;text-align:center}.marque b{color:var(--jaune)}
+.slogan{text-align:center;font-style:italic;color:#ffe289;font-size:13px}
+#connexion,#appli{height:100%;max-width:440px;margin:auto;padding:14px;border:3px solid var(--jaune);border-radius:34px;background:linear-gradient(170deg,var(--bleu),var(--nuit));display:flex;flex-direction:column;gap:10px}
+#connexion{justify-content:center;padding:30px}
+.ecran{background:#eef3ff;color:var(--nuit);border-radius:18px;padding:12px;box-shadow:inset 0 3px 10px #0004}
+.ecran p{font-size:12px}
+#numero{width:100%;border:0;background:none;color:var(--nuit);font-size:30px;text-align:center}
+#onglets{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}#onglets .actif{background:#fff;color:var(--bleu)}
+.vue{flex:1;min-height:0;display:flex;flex-direction:column;gap:8px;overflow:auto}
+#touches{flex:1;display:grid;grid-template-columns:repeat(3,72px);grid-auto-rows:minmax(50px,66px);gap:10px 26px;justify-content:center;align-content:center}
+#touches button{border-radius:50%;font-size:26px;font-weight:400;box-shadow:0 4px 0 #0006}
+.rang{display:flex;gap:8px}.rang>*{flex:1}
+#contacts{display:flex;flex-direction:column;gap:6px}#contacts button{text-align:left}#contacts .neuf::after{content:" ●";color:var(--jaune)}
+#fil{flex:1;overflow:auto;display:flex;flex-direction:column;gap:6px}
+.msg{max-width:80%;padding:9px 12px;border-radius:14px;background:#fff;color:var(--nuit);align-self:flex-start;overflow-wrap:anywhere}
+.msg.moi{align-self:flex-end;background:var(--jaune)}.msg a{color:inherit}.msg img{max-width:100%;display:block}
+#appel{position:fixed;inset:0;background:var(--nuit);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:20px}
+#distants{width:100%;flex:1;min-height:0;display:grid;gap:8px}#distants video{width:100%;height:100%;min-height:0}
+#local{width:130px;border:2px solid var(--jaune);border-radius:10px}
+.barre{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+small{font-size:11px;color:#b9c7ea;text-align:center}
+</style></head><body>
+<section id="connexion">
+  <div class="marque">COODEFI <b>PHONE</b></div><p class="slogan" id="slogan"></p>
+  <input id="user" placeholder="Nom d'utilisateur"><input id="pass" type="password" placeholder="Mot de passe">
+  <input id="serveur" placeholder="Serveur (ex. ws://192.168.1.10:3000)">
+  <label><input type="checkbox" id="souvenir" checked> Me connecter automatiquement</label>
+  <button class="or" id="entrer">Se connecter</button><p id="erreur" role="alert"></p>
+  <small>Outil professionnel : la position de ce poste et la consommation réseau sont visibles par l'administrateur.</small>
+</section>
+<div id="appli" hidden>
+  <div class="marque">COODEFI <b>PHONE</b></div><p class="slogan" id="slogan2"></p>
+  <div class="ecran"><p id="etat"></p><input id="numero" placeholder="Numéro"><p id="titre">Aucun correspondant choisi</p></div>
+  <nav id="onglets"><button data-v="clavier" class="actif">Clavier</button><button data-v="contacts">Contacts</button><button data-v="messages">Messages</button></nav>
+  <div class="vue" id="v-clavier"><div id="touches"></div>
+    <div class="rang"><button id="virgule">Ajouter (,)</button><button id="effacer">Effacer</button><button id="reunion">Réunion</button></div></div>
+  <div class="vue" id="v-contacts" hidden><div id="contacts"></div><button id="sortir">Se déconnecter</button><button id="quitter">Quitter</button></div>
+  <div class="vue" id="v-messages" hidden><div id="fil"></div>
+    <button class="or" id="diffuser" hidden>Envoyer à tout le monde</button>
+    <div class="rang"><input type="file" id="fichier" hidden><button id="joindre">Fichier</button><button id="vocal">Vocal</button></div>
+    <div class="rang"><input id="texte" placeholder="Votre message"><button class="or" id="envoyer">Envoyer</button></div></div>
+  <div class="rang"><button class="or" id="audio">Appel audio</button><button class="or" id="video">Appel vidéo</button></div>
+  <small>Position et consommation visibles par l'administrateur.</small>
+</div>
+<div id="appel" hidden>
+  <h2 id="qui"></h2><p id="phase"></p><div id="distants"></div><video id="local" autoplay playsinline muted></video>
+  <div class="barre"><button class="or" id="repondre">Répondre</button><button id="micro">Couper le micro</button><button id="camera">Couper la caméra</button><button class="rouge" id="raccrocher">Raccrocher</button></div>
+</div>
+<script src="app.js"></script></body></html>
