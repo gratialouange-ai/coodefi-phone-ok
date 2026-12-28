@@ -90,6 +90,11 @@ function traiter(u, m) {
   } else if (m.t === 'signal') {
     const s = salles.get(m.salle);
     if (s && s.membres.has(u) && s.membres.has(m.to)) envoyer(m.to, { t: 'signal', salle: m.salle, de: u, data: m.data });
+  } else if (m.t === 'salle-msg') {
+    const s = salles.get(m.salle);
+    if (!s || !s.membres.has(u)) return;
+    const x = { t: 'salle-msg', salle: m.salle, de: u, texte: typeof m.texte === 'string' ? m.texte.slice(0, 1000) : undefined, main: typeof m.main === 'boolean' ? m.main : undefined };
+    for (const v of s.membres) if (v !== u) envoyer(v, x);
   } else if (m.t === 'quitter') quitter(u);
 }
 

@@ -63,6 +63,10 @@ input,button{font-size:.95rem;padding:.6rem .5rem}
 .tuile{position:relative;min-height:0;background:#000}#distants .tuile video{width:100%;height:100%;object-fit:cover}.tuile span{position:absolute;left:.6rem;bottom:.6rem;background:#0009;border-radius:.5rem;padding:.2rem .6rem}
 #local{position:absolute;right:1rem;top:1rem;width:min(28vw,220px);z-index:3;transform:scaleX(-1);border-radius:1rem}
 #appel .barre{padding:.8rem;width:100%;background:var(--nuit)}
+#chrono{color:#ff8a8a;font-weight:700}
+#chat{position:absolute;right:0;top:0;bottom:5rem;width:min(100%,320px);z-index:4;background:#061c4df2;display:flex;flex-direction:column;gap:.4rem;padding:.6rem}
+#chat-fil{flex:1;overflow:auto;display:flex;flex-direction:column;gap:.4rem}#chat .msg small{display:block;text-align:left;font-size:.7rem;font-weight:700}
+#distants .tuile video{object-fit:contain}
 </style></head><body>
 <section id="connexion">
   <img class="logo" src="logo.png" alt="Logo Coopec-COODEFI"><div class="marque">COODEFI <b>PHONE</b></div><p class="slogan" id="slogan"></p>
@@ -84,6 +88,7 @@ input,button{font-size:.95rem;padding:.6rem .5rem}
     <button class="or" id="diffuser" hidden>Envoyer à tout le monde</button>
     <div class="panneau" id="menu" hidden><button data-f="galerie">🖼️ Photo / vidéo</button><button data-f="photo">📷 Prendre une photo</button><button data-f="document">📄 Document</button><button data-f="position">📍 Ma position</button><button data-f="dossier">📁 Un dossier</button></div>
     <div class="panneau" id="emojis" hidden></div>
+    <p id="chrono" hidden></p>
     <div id="apercu" hidden><audio id="ecoute" controls></audio><button id="jeter">🗑 Supprimer</button><button class="or" id="envoyer-vocal">Envoyer le vocal</button></div>
     <div class="saisie"><button id="emoji">😊</button><button id="joindre">📎</button><input id="texte" placeholder="Écrire un message…"><button class="or" id="envoyer">➤</button><button class="or" id="vocal">🎤</button></div>
     <input type="file" id="fichier" hidden multiple><input type="file" id="dossier" hidden webkitdirectory></div>
@@ -94,8 +99,8 @@ input,button{font-size:.95rem;padding:.6rem .5rem}
 <div class="couvre" id="choix" hidden><h2>Qui participe ?</h2><p>5 correspondants au maximum</p><div id="liste-choix"></div>
   <div class="barre"><button class="or" id="lancer-audio">Lancer en audio</button><button class="or" id="lancer-video">Lancer en vidéo</button><button id="annuler-choix">Annuler</button></div></div>
 <div class="couvre" id="photo" hidden><video id="viseur" autoplay playsinline muted></video><div class="barre"><button class="or" id="capturer">Capturer et envoyer</button><button id="fermer-photo">Annuler</button></div></div>
-<div id="appel" hidden>
+<div id="appel" hidden><div id="chat" hidden><div id="chat-fil"></div><div class="saisie"><input id="chat-texte" placeholder="Message à la réunion"><button class="or" id="chat-envoyer">➤</button></div></div>
   <h2 id="qui"></h2><p id="phase"></p><div id="distants"></div><video id="local" autoplay playsinline muted></video>
-  <div class="barre"><button class="or" id="repondre">Répondre</button><button id="micro">Couper le micro</button><button id="camera">Couper la caméra</button><button class="rouge" id="raccrocher">Raccrocher</button></div>
+  <div class="barre"><button class="or" id="repondre">Répondre</button><button id="micro">Couper le micro</button><button id="camera">Couper la caméra</button><button id="main-levee">✋ Lever la main</button><button id="partager">🖥 Partager</button><button id="voir-chat">💬 Message</button><button class="rouge" id="raccrocher">Raccrocher</button></div>
 </div>
 <script src="app.js"></script></body></html>

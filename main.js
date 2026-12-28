@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, safeStorage, Notification, dialog, powerSaveBlocker } = require('electron');
+const { app, BrowserWindow, ipcMain, safeStorage, Notification, dialog, powerSaveBlocker, session, desktopCapturer } = require('electron');
 const { execFile } = require('child_process');
 const fs = require('fs'), path = require('path'), os = require('os'), dgram = require('dgram');
 let win, quitting = false;
@@ -16,6 +16,7 @@ else app.whenReady().then(() => {
                       autoplayPolicy: 'no-user-gesture-required' }
   });
   win.loadFile('index.html');
+  session.defaultSession.setDisplayMediaRequestHandler((_, cb) => desktopCapturer.getSources({ types: ['screen'] }).then(s => cb({ video: s[0] })));
   const connu = lireCle();
   if (connu) demarrer(connu).catch(e => dialog.showErrorBox('Serveur COODEFI', e.message));
   // Mises à jour automatiques depuis GitHub (version installée)

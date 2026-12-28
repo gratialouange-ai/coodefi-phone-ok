@@ -2,23 +2,25 @@ const $ = id => document.getElementById(id);
 const fils = new Map(), pairs = new Map(), neufs = new Set();
 const SLOGAN = '<span class="j">COOPEC COODEFI</span> <span class="b">: la promotion du gagne petit</span>';
 let ice = [], relance, ws, compte, actif, annuaire = [], appel, flux, sonnerie, enregistreur;
-const dire = o => ws?.readyState === 1 && ws.send(JSON.stringify(o));
+const dire = o => { if (ws?.readyState !== 1) return false; ws.send(JSON.stringify(o)); return true; };
 
-let recherche = false, dernier = '';
+let recherche = false, dernier = '', essai = 0;
 const nomDe = n => annuaire.find(c => c.n === n)?.nom || n;
 async function connecter() {
   clearTimeout(relance);
   if (recherche || (ws && ws.readyState < 2)) return;
   recherche = true;
   $('erreur').textContent = 'Recherche du serveur…';
-  const adresse = $('serveur').value.trim() || await window.bureau.trouver() || dernier;
+  const saisie = $('serveur').value.trim() || dernier;
+  const liste = saisie.split(',').map(x => x.trim()).filter(Boolean);
+  const adresse = await window.bureau.trouver() || liste[essai++ % (liste.length || 1)] || '';
   recherche = false;
   if (!adresse) {
     $('serveur').hidden = false;
     $('erreur').textContent = 'Serveur introuvable. Vérifiez le réseau ou saisissez son adresse.';
     return;
   }
-  compte = { user: $('user').value.trim(), pass: $('pass').value, serveur: adresse };
+  compte = { user: $('user').value.trim(), pass: $('pass').value, serveur: saisie || adresse };
   $('erreur').textContent = '';
   try { ws = new WebSocket(compte.serveur); } catch { $('erreur').textContent = 'Adresse du serveur invalide.'; return; }
   ws.onopen = () => dire({ t: 'login', user: compte.user, pass: compte.pass });
@@ -56,6 +58,7 @@ async function recevoir(m) {
   } else if (m.t === 'salle') { if (appel) appel.salle = m.salle; else dire({ t: 'quitter' }); }
   else if (m.t === 'fin') { if (appel && (!m.salle || m.salle === appel.salle)) { finir(); if (m.info) alert(m.info); } }
   else if (!appel || m.salle !== appel.salle) return;
+  else if (m.t === 'salle-msg') salleMsg(m);
   else if (m.t === 'membres') { for (const n of m.liste) await offrir(n); }
   else if (m.t === 'parti') { pairs.get(m.de)?.pc.close(); pairs.get(m.de)?.v.remove(); pairs.delete(m.de); }
   else if (m.t === 'signal') await signal(m.de, m.data);
@@ -95,7 +98,9 @@ function pair(n) {
   const tuile = document.createElement('div'), etiquette = document.createElement('span');
   tuile.className = 'tuile'; etiquette.textContent = nomDe(n); v.autoplay = v.playsInline = true;
   tuile.append(v, etiquette); $('distants').append(tuile);
+  tuile.dataset.n = n;
   flux.getTracks().forEach(t => pc.addTrack(t, flux));
+  if (partage) { const s = pc.getSenders().find(x => x.track?.kind === 'video'); if (s) s.replaceTrack(partage); else pc.addTrack(partage, flux); }
   pc.ontrack = e => { sonner(null); v.srcObject = e.streams[0]; $('phase').textContent = 'En communication'; };
   pc.onicecandidate = e => e.candidate && dire({ t: 'signal', salle, to: n, data: { ice: e.candidate } });
   const p = { pc, v: tuile, file: Promise.resolve() };
@@ -122,7 +127,61 @@ async function appeler(cibles, video) {
   try { if (await capter()) { sonner('retour'); dire({ t: 'inviter', to: cibles, video }); } }
   catch { finir(); alert(video ? 'Micro ou caméra inaccessible.' : 'Micro inaccessible.'); }
 }
+/* Pendant la réunion : messages, lever la main, partage d'écran */
+let partage, maMain = false;
+const couleur = n => `hsl(${[...n].reduce((a, c) => a * 31 + c.charCodeAt(0), 7) % 360} 75% 35%)`;
+function bulle(n, texte) {
+  const d = document.createElement('div'), qui = document.createElement('small');
+  d.className = 'msg'; d.style.borderLeft = `6px solid ${couleur(n)}`; d.textContent = texte;
+  qui.textContent = n === compte.user ? 'Moi' : nomDe(n); qui.style.color = couleur(n); d.append(qui);
+  $('chat-fil').append(d); $('chat-fil').scrollTop = 1e9;
+}
+function salleMsg(m) {
+  if (m.texte) { bulle(m.de, m.texte); if ($('chat').hidden) $('voir-chat').textContent = '💬 Nouveau'; }
+  if (m.main !== undefined) {
+    const e = [...$('distants').children].find(x => x.dataset.n === m.de)?.querySelector('span');
+    if (e) e.textContent = (m.main ? '✋ ' : '') + nomDe(m.de);
+    if (m.main) bulle(m.de, '✋ demande la parole');
+  }
+}
+async function diffuserEcran(piste) {
+  for (const [n, p] of pairs) {
+    const tr = p.pc.getTransceivers().find(t => t.receiver.track.kind === 'video');
+    if (tr) {
+      await tr.sender.replaceTrack(piste);
+      if (piste && tr.direction !== 'sendrecv') { tr.direction = 'sendrecv'; tr.sender.setStreams?.(flux); await offrir(n); }
+    } else if (piste) { p.pc.addTrack(piste, flux); await offrir(n); }
+  }
+}
+async function arreterPartage() {
+  if (!partage) return;
+  partage.onended = null; partage.stop(); partage = null; $('partager').textContent = '🖥 Partager';
+  await diffuserEcran(flux?.getVideoTracks()[0] || null);
+}
+$('partager').hidden = !navigator.mediaDevices?.getDisplayMedia;
+$('partager').onclick = async () => {
+  if (partage) return arreterPartage();
+  try {
+    const piste = (await navigator.mediaDevices.getDisplayMedia({ video: true })).getVideoTracks()[0];
+    if (!appel || !flux) return piste.stop();
+    partage = piste; piste.onended = arreterPartage; $('partager').textContent = '⏹ Arrêter le partage';
+    await diffuserEcran(piste);
+  } catch { alert('Partage d’écran impossible.'); }
+};
+$('main-levee').onclick = () => {
+  if (!appel?.salle) return;
+  maMain = !maMain; dire({ t: 'salle-msg', salle: appel.salle, main: maMain });
+  $('main-levee').textContent = maMain ? '✋ Baisser la main' : '✋ Lever la main';
+};
+$('voir-chat').onclick = () => { $('chat').hidden = !$('chat').hidden; $('voir-chat').textContent = '💬 Message'; };
+$('chat-envoyer').onclick = () => {
+  const texte = $('chat-texte').value.trim();
+  if (texte && appel?.salle && dire({ t: 'salle-msg', salle: appel.salle, texte })) { bulle(compte.user, texte); $('chat-texte').value = ''; }
+};
+$('chat-texte').onkeydown = e => { if (e.key === 'Enter') $('chat-envoyer').click(); };
 function finir() {
+  partage?.stop(); partage = null; maMain = false; $('chat').hidden = true; $('chat-fil').replaceChildren();
+  $('partager').textContent = '🖥 Partager'; $('main-levee').textContent = '✋ Lever la main'; $('voir-chat').textContent = '💬 Message';
   sonner(null); appel = null;
   pairs.forEach(p => { p.pc.close(); p.v.remove(); }); pairs.clear();
   flux?.getTracks().forEach(t => t.stop()); flux = null; $('local').srcObject = null;
@@ -195,6 +254,9 @@ async function vocal() {
       $('ecoute').src = URL.createObjectURL(brouillon.blob); $('apercu').hidden = false;
     };
     jeter(); enregistreur.start(); $('vocal').textContent = '⏹';
+    let sec = 0; $('chrono').hidden = false; $('chrono').textContent = '🔴 Enregistrement 0:00';
+    const horloge = setInterval(() => { sec++; $('chrono').textContent = `🔴 Enregistrement ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`; }, 1000);
+    enregistreur.addEventListener('stop', () => { clearInterval(horloge); $('chrono').hidden = true; });
   } catch { alert('Micro inaccessible.'); }
 }
 function jeter() { brouillon = null; $('apercu').hidden = true; $('ecoute').removeAttribute('src'); }
@@ -287,7 +349,7 @@ for (const k of '123456789*0#') {
 $('virgule').onclick = () => { $('numero').value += ','; };
 $('effacer').onclick = () => { $('numero').value = $('numero').value.slice(0, -1); };
 $('slogan').innerHTML = $('slogan2').innerHTML = SLOGAN;
-$('autre').onclick = () => { $('serveur').hidden = false; $('serveur').focus(); };
+$('autre').onclick = () => { $('serveur').hidden = false; $('serveur').value ||= dernier; $('serveur').focus(); };
 
 /* Bande passante : octets échangés pendant les appels, toutes les 5 secondes */
 setInterval(async () => {
