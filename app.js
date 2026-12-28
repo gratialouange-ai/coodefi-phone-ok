@@ -16,7 +16,6 @@ async function connecter() {
   if (!adresse) {
     $('serveur').hidden = false;
     $('erreur').textContent = 'Serveur introuvable. Vérifiez le réseau ou saisissez son adresse.';
-    relance = setTimeout(connecter, 4000);
     return;
   }
   compte = { user: $('user').value.trim(), pass: $('pass').value, serveur: adresse };
@@ -80,7 +79,7 @@ function sonner(type) {
   jouer(); sonnerie = setInterval(jouer, type === 'entrant' ? 3000 : 5000);
 }
 function montrer(qui, phase) {
-  $('appel').hidden = false; $('qui').textContent = qui; $('phase').textContent = phase;
+  window.bureau.plein(true); $('appel').hidden = false; $('qui').textContent = qui; $('phase').textContent = phase;
   $('repondre').hidden = !appel.entrant; $('camera').hidden = $('local').hidden = !appel.video;
   $('micro').textContent = 'Couper le micro'; $('camera').textContent = 'Couper la caméra';
 }
@@ -93,11 +92,13 @@ async function capter() {
 function pair(n) {
   if (pairs.has(n)) return pairs.get(n);
   const salle = appel.salle, pc = new RTCPeerConnection({ iceServers: ice }), v = document.createElement('video');
-  v.autoplay = v.playsInline = true; $('distants').append(v);
+  const tuile = document.createElement('div'), etiquette = document.createElement('span');
+  tuile.className = 'tuile'; etiquette.textContent = nomDe(n); v.autoplay = v.playsInline = true;
+  tuile.append(v, etiquette); $('distants').append(tuile);
   flux.getTracks().forEach(t => pc.addTrack(t, flux));
   pc.ontrack = e => { sonner(null); v.srcObject = e.streams[0]; $('phase').textContent = 'En communication'; };
   pc.onicecandidate = e => e.candidate && dire({ t: 'signal', salle, to: n, data: { ice: e.candidate } });
-  const p = { pc, v, file: Promise.resolve() };
+  const p = { pc, v: tuile, file: Promise.resolve() };
   pairs.set(n, p); return p;
 }
 async function offrir(n) {
@@ -125,7 +126,7 @@ function finir() {
   sonner(null); appel = null;
   pairs.forEach(p => { p.pc.close(); p.v.remove(); }); pairs.clear();
   flux?.getTracks().forEach(t => t.stop()); flux = null; $('local').srcObject = null;
-  $('appel').hidden = true;
+  $('appel').hidden = true; window.bureau.plein(false);
 }
 const raccrocher = () => { dire({ t: 'quitter' }); finir(); };
 function basculer(type, id, nom) {
@@ -148,19 +149,24 @@ function liste() {
 function dessiner() {
   $('fil').replaceChildren(...(fils.get(actif) || []).map(m => {
     const d = document.createElement('div'), f = m.fichier;
-    d.className = 'msg' + (m.moi ? ' moi' : ''); d.textContent = m.texte || '';
+    d.className = 'msg' + (m.moi ? ' moi' : '');
+    const gps = (m.texte || '').match(/📍 (https:\/\/www\.openstreetmap\.org\/\S+)$/);
+    if (gps) { const a = document.createElement('a'); a.href = gps[1]; a.target = '_blank'; a.textContent = '📍 Voir la position'; d.append(a); }
+    else d.textContent = m.texte || '';
     if (f) {
       if (f.url.startsWith('data:audio/')) { const a = new Audio(f.url); a.controls = true; d.append(a); }
       if (f.url.startsWith('data:image/')) { const i = new Image(); i.src = f.url; d.append(i); }
       if (f.url.startsWith('data:video/')) { const v = document.createElement('video'); v.src = f.url; v.controls = true; d.append(v); }
-      const l = document.createElement('a'); l.href = f.url; l.download = f.nom; l.textContent = f.nom; d.append(l);
+      const l = document.createElement('a'); l.href = f.url; l.download = f.nom; l.textContent = '📄 ' + f.nom; d.append(l);
     }
+    const h = document.createElement('span'); h.className = 'heure'; h.textContent = m.h + (m.moi ? ' ✓' : ''); d.append(h);
     return d;
   }));
   $('fil').scrollTop = $('fil').scrollHeight;
 }
 function ajouter(n, m) {
   if (!fils.has(n)) fils.set(n, []);
+  m.h = new Date().toLocaleTimeString('fr', { hour: '2-digit', minute: '2-digit' });
   fils.get(n).push(m);
   if (n === actif) dessiner(); else if (!m.moi) { neufs.add(n); liste(); }
 }
@@ -175,6 +181,7 @@ function joindre(blob, nom) {
   r.onload = () => { if (cible === actif) envoyer({ fichier: { nom, url: r.result } }); else alert('Envoi annulé : conversation changée.'); };
   r.readAsDataURL(blob);
 }
+let brouillon;
 async function vocal() {
   if (enregistreur) return enregistreur.stop();
   if (!actif) return alert('Choisissez un correspondant.');
@@ -182,10 +189,76 @@ async function vocal() {
     const f = await navigator.mediaDevices.getUserMedia({ audio: true }), morceaux = [];
     enregistreur = new MediaRecorder(f, { audioBitsPerSecond: 24000 });
     enregistreur.ondataavailable = e => morceaux.push(e.data);
-    enregistreur.onstop = () => { f.getTracks().forEach(t => t.stop()); enregistreur = null; $('vocal').textContent = 'Vocal'; joindre(new Blob(morceaux, { type: 'audio/webm' }), 'vocal.webm'); };
-    enregistreur.start(); $('vocal').textContent = 'Arrêter et envoyer';
+    enregistreur.onstop = () => {
+      f.getTracks().forEach(t => t.stop()); enregistreur = null; $('vocal').textContent = '🎤';
+      brouillon = { blob: new Blob(morceaux, { type: 'audio/webm' }), num: actif };
+      $('ecoute').src = URL.createObjectURL(brouillon.blob); $('apercu').hidden = false;
+    };
+    jeter(); enregistreur.start(); $('vocal').textContent = '⏹';
   } catch { alert('Micro inaccessible.'); }
 }
+function jeter() { brouillon = null; $('apercu').hidden = true; $('ecoute').removeAttribute('src'); }
+$('jeter').onclick = jeter;
+$('envoyer-vocal').onclick = () => {
+  if (!brouillon) return;
+  if (brouillon.num !== actif) return alert('Revenez à la conversation de départ pour envoyer ce vocal.');
+  joindre(brouillon.blob, 'vocal.webm'); jeter();
+};
+const fermerPhoto = () => { $('viseur').srcObject?.getTracks().forEach(t => t.stop()); $('viseur').srcObject = null; $('photo').hidden = true; };
+async function photo() {
+  try { $('viseur').srcObject = await navigator.mediaDevices.getUserMedia({ video: true }); $('photo').hidden = false; }
+  catch { alert('Caméra inaccessible.'); }
+}
+$('fermer-photo').onclick = fermerPhoto;
+$('capturer').onclick = () => {
+  const v = $('viseur'), c = document.createElement('canvas');
+  c.width = v.videoWidth; c.height = v.videoHeight;
+  if (!c.width) return;
+  c.getContext('2d').drawImage(v, 0, 0); fermerPhoto();
+  c.toBlob(b => joindre(b, 'photo.jpg'), 'image/jpeg', 0.85);
+};
+for (const k of ['😊','😂','😍','👍','🙏','👏','🔥','🎉','😢','😮','❤️','✅','🤝','💰','📌','☎️']) {
+  const b = document.createElement('button'); b.textContent = k; b.onclick = () => { $('texte').value += k; $('emojis').hidden = true; }; $('emojis').append(b);
+}
+$('emoji').onclick = () => { $('emojis').hidden = !$('emojis').hidden; $('menu').hidden = true; };
+$('dossier').onchange = e => {
+  const fichiers = [...e.target.files];
+  if (fichiers.length > 20) alert('Seuls les 20 premiers fichiers du dossier sont envoyés.');
+  fichiers.slice(0, 20).forEach(f => joindre(f, f.name)); e.target.value = '';
+};
+document.querySelectorAll('#menu button').forEach(b => b.onclick = async () => {
+  $('menu').hidden = true;
+  if (!actif) return alert('Choisissez un correspondant.');
+  const choix = b.dataset.f;
+  if (choix === 'photo') return photo();
+  if (choix === 'dossier') return $('dossier').click();
+  if (choix === 'position') {
+    const cible = actif, p = await window.bureau.position();
+    if (!p || cible !== actif) return alert('Position indisponible.');
+    return envoyer({ texte: `📍 https://www.openstreetmap.org/?mlat=${p.lat}&mlon=${p.lon}#map=17/${p.lat}/${p.lon}` });
+  }
+  $('fichier').accept = choix === 'galerie' ? 'image/*,video/*' : '';
+  $('fichier').click();
+});
+
+/* Réunion : choix des participants */
+$('reunion').onclick = () => {
+  $('liste-choix').replaceChildren(...annuaire.filter(c => c.n !== compte.user).map(c => {
+    const l = document.createElement('label'), x = document.createElement('input');
+    x.type = 'checkbox'; x.value = c.n; x.disabled = !c.ligne;
+    x.onchange = () => { if ($('liste-choix').querySelectorAll(':checked').length > 5) x.checked = false; };
+    l.append(x, ` ${nomDe(c.n)} (${c.n})${c.ligne ? '' : ' — hors ligne'}`); return l;
+  }));
+  $('choix').hidden = false;
+};
+const lancer = video => {
+  const liste = [...$('liste-choix').querySelectorAll(':checked')].map(x => x.value);
+  if (!liste.length) return alert('Cochez au moins une personne.');
+  $('choix').hidden = true; appeler(liste, video);
+};
+$('lancer-audio').onclick = () => lancer(false);
+$('lancer-video').onclick = () => lancer(true);
+$('annuler-choix').onclick = () => { $('choix').hidden = true; };
 
 /* Boutons */
 async function administrer() {
@@ -202,6 +275,7 @@ $('audio').onclick = () => appeler(cibles(), false);
 $('video').onclick = () => appeler(cibles(), true);
 function onglet(nom) {
   for (const v of ['clavier', 'contacts', 'messages']) $('v-' + v).hidden = v !== nom;
+  $('appli').dataset.v = nom;
   document.querySelectorAll('#onglets button').forEach(b => b.classList.toggle('actif', b.dataset.v === nom));
 }
 document.querySelectorAll('#onglets button').forEach(b => b.onclick = () => onglet(b.dataset.v));
@@ -237,11 +311,6 @@ addEventListener('offline', () => {
   const ancien = ws; ancien.onclose({ code: 1006 }); ancien.onclose = ancien.onmessage = null; ancien.close(); ws = null;
 });
 addEventListener('online', () => { if (compte) connecter(); });
-$('reunion').onclick = () => {
-  const liste = saisis();
-  if (!liste.length) return $('numero').focus();
-  appeler(liste, confirm('Réunion avec vidéo ?\nOK : vidéo. Annuler : audio seul.'));
-};
 $('diffuser').onclick = () => {
   const texte = $('texte').value.trim();
   if (!texte) { $('texte').focus(); return alert('Écrivez d’abord le message en bas, puis appuyez sur ce bouton.'); }
@@ -257,8 +326,8 @@ $('micro').onclick = () => basculer('audio', 'micro', 'le micro');
 $('camera').onclick = () => basculer('video', 'camera', 'la caméra');
 $('envoyer').onclick = () => { const texte = $('texte').value.trim(); if (texte && envoyer({ texte })) $('texte').value = ''; };
 $('texte').onkeydown = e => { if (e.key === 'Enter') $('envoyer').click(); };
-$('joindre').onclick = () => $('fichier').click();
-$('fichier').onchange = e => { const f = e.target.files[0]; if (f) joindre(f, f.name); e.target.value = ''; };
+$('joindre').onclick = () => { $('menu').hidden = !$('menu').hidden; $('emojis').hidden = true; };
+$('fichier').onchange = e => { [...e.target.files].slice(0, 20).forEach(f => joindre(f, f.name)); e.target.value = ''; };
 $('vocal').onclick = vocal;
 $('sortir').onclick = async () => { await window.bureau.save(null); location.reload(); };
 $('quitter').onclick = () => window.bureau.quit();

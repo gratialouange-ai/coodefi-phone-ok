@@ -111,6 +111,12 @@ ipcMain.handle('admin', async (_, { mdp, serveur }) => {
   }
 });
 // Sur le poste serveur, « Quitter » réduit la fenêtre : le serveur reste en ligne
+// Plein écran pendant les appels
+let agrandi = false;
+ipcMain.on('plein', (_, on) => {
+  if (on && !win.isMaximized()) { win.maximize(); agrandi = true; }
+  else if (!on && agrandi) { win.unmaximize(); agrandi = false; }
+});
 ipcMain.on('quit', () => lancement ? win.minimize() : app.quit());
 ipcMain.handle('save', (_, data) => {
   if (data && safeStorage.isEncryptionAvailable())

@@ -50,6 +50,19 @@ input,button{font-size:.95rem;padding:.6rem .5rem}
 #autre{background:none;border:0;text-decoration:underline;font-size:.8rem}
 .msg video{max-width:100%;display:block}
 .logo{height:3.6rem;width:3.6rem;align-self:center;flex:none}
+.saisie{display:flex;gap:.3rem;align-items:center}.saisie input{flex:1;background:#fff;color:#061c4d;border-radius:2rem}.saisie button{border-radius:50%;width:2.6rem;height:2.6rem;padding:0;flex:none}
+.panneau{display:flex;flex-wrap:wrap;gap:.3rem;background:#fff;border-radius:1rem;padding:.4rem}.panneau button{flex:1 1 30%;background:#eef3ff;color:#0b2f7a}#emojis button{flex:1 1 11%;font-size:1.2rem}
+#apercu{display:flex;flex-wrap:wrap;gap:.3rem}#apercu audio{width:100%}#apercu button{flex:1}
+#fil{background:#eef3ff;border-radius:1rem;padding:.5rem}.msg{box-shadow:0 1px 3px #0003}.msg.moi{background:#ffe27a}.heure{display:block;text-align:right;font-size:.65rem;opacity:.6}
+#appli[data-v=messages] #numero{display:none}
+.couvre{position:fixed;inset:0;z-index:5;background:var(--nuit);display:flex;flex-direction:column;align-items:center;gap:.7rem;padding:1rem;overflow:auto}
+#liste-choix{width:100%;max-width:420px;display:flex;flex-direction:column;gap:.4rem}#liste-choix label{background:#ffffff1a;border-radius:.8rem;padding:.7rem}
+#viseur{width:100%;flex:1;min-height:0}
+#appel{padding:0;gap:0}#appel h2,#appel #phase{position:absolute;left:1rem;top:.6rem;z-index:2;text-shadow:0 1px 4px #000}#appel #phase{top:2.6rem}
+#distants{grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));grid-auto-rows:1fr;gap:4px}
+.tuile{position:relative;min-height:0;background:#000}#distants .tuile video{width:100%;height:100%;object-fit:cover}.tuile span{position:absolute;left:.6rem;bottom:.6rem;background:#0009;border-radius:.5rem;padding:.2rem .6rem}
+#local{position:absolute;right:1rem;top:1rem;width:min(28vw,220px);z-index:3;transform:scaleX(-1);border-radius:1rem}
+#appel .barre{padding:.8rem;width:100%;background:var(--nuit)}
 </style></head><body>
 <section id="connexion">
   <img class="logo" src="logo.png" alt="Logo Coopec-COODEFI"><div class="marque">COODEFI <b>PHONE</b></div><p class="slogan" id="slogan"></p>
@@ -69,12 +82,18 @@ input,button{font-size:.95rem;padding:.6rem .5rem}
   <div class="vue" id="v-contacts" hidden><div id="contacts"></div><button id="sortir">Se déconnecter</button><button id="quitter">Quitter</button></div>
   <div class="vue" id="v-messages" hidden><div id="fil"></div>
     <button class="or" id="diffuser" hidden>Envoyer à tout le monde</button>
-    <div class="rang"><input type="file" id="fichier" hidden><button id="joindre">Fichier</button><button id="vocal">Vocal</button></div>
-    <div class="rang"><input id="texte" placeholder="Votre message"><button class="or" id="envoyer">Envoyer</button></div></div>
+    <div class="panneau" id="menu" hidden><button data-f="galerie">🖼️ Photo / vidéo</button><button data-f="photo">📷 Prendre une photo</button><button data-f="document">📄 Document</button><button data-f="position">📍 Ma position</button><button data-f="dossier">📁 Un dossier</button></div>
+    <div class="panneau" id="emojis" hidden></div>
+    <div id="apercu" hidden><audio id="ecoute" controls></audio><button id="jeter">🗑 Supprimer</button><button class="or" id="envoyer-vocal">Envoyer le vocal</button></div>
+    <div class="saisie"><button id="emoji">😊</button><button id="joindre">📎</button><input id="texte" placeholder="Écrire un message…"><button class="or" id="envoyer">➤</button><button class="or" id="vocal">🎤</button></div>
+    <input type="file" id="fichier" hidden multiple><input type="file" id="dossier" hidden webkitdirectory></div>
   <div class="rang"><button class="or" id="audio">Appel audio</button><button class="or" id="video">Appel vidéo</button></div>
   <small>Position et consommation visibles par l'administrateur.</small>
   <div class="credit">Developed by LOUANGE Gratia</div>
 </div>
+<div class="couvre" id="choix" hidden><h2>Qui participe ?</h2><p>5 correspondants au maximum</p><div id="liste-choix"></div>
+  <div class="barre"><button class="or" id="lancer-audio">Lancer en audio</button><button class="or" id="lancer-video">Lancer en vidéo</button><button id="annuler-choix">Annuler</button></div></div>
+<div class="couvre" id="photo" hidden><video id="viseur" autoplay playsinline muted></video><div class="barre"><button class="or" id="capturer">Capturer et envoyer</button><button id="fermer-photo">Annuler</button></div></div>
 <div id="appel" hidden>
   <h2 id="qui"></h2><p id="phase"></p><div id="distants"></div><video id="local" autoplay playsinline muted></video>
   <div class="barre"><button class="or" id="repondre">Répondre</button><button id="micro">Couper le micro</button><button id="camera">Couper la caméra</button><button class="rouge" id="raccrocher">Raccrocher</button></div>
