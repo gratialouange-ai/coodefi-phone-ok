@@ -29,8 +29,15 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - run: |
+      - env:
+          ANDROID_KEY: ${{ secrets.ANDROID_KEY }}
+          PASS: ${{ secrets.ANDROID_KEY_PASS }}
+          N: ${{ github.run_number }}
+        run: |
+          test -n "$ANDROID_KEY" || { echo "Secret ANDROID_KEY absent"; exit 1; }
+          echo "$ANDROID_KEY" | base64 -d > "$RUNNER_TEMP/cle.p12"
           mkdir -p apk/www && cp index.html app.js android.js logo.png apk/www/
+          sed -i "s#__VERSION__#3.0.$N#" apk/www/android.js
           sed -i 's#<head>#<head><meta name="viewport" content="width=device-width,initial-scale=1">#; s#<script src="app.js">#<script src="android.js"></script><script src="app.js">#' apk/www/index.html
           cd apk
           npm init -y
@@ -40,11 +47,13 @@ jobs:
           M=android/app/src/main/AndroidManifest.xml
           for p in CAMERA RECORD_AUDIO MODIFY_AUDIO_SETTINGS ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION VIBRATE; do sed -i "s#</manifest>#<uses-permission android:name=\"android.permission.$p\"/></manifest>#" $M; done
           sed -i 's#<application#<application android:usesCleartextTraffic="true"#' $M
+          sed -i "s/versionCode 1$/versionCode $N/; s/versionName \"1.0\"/versionName \"3.0.$N\"/" android/app/build.gradle
           R=android/app/src/main/res
           for d in $R/mipmap-*dpi; do for n in ic_launcher ic_launcher_round ic_launcher_foreground; do cp ../logo.png $d/$n.png; done; done
           rm -rf $R/mipmap-anydpi-v26
-          cd android && ./gradlew assembleDebug
-          cp app/build/outputs/apk/debug/app-debug.apk ../../COODEFI-PHONE.apk
+          cd android
+          ./gradlew assembleRelease -Pandroid.injected.signing.store.file="$RUNNER_TEMP/cle.p12" -Pandroid.injected.signing.store.password="$PASS" -Pandroid.injected.signing.key.alias=coodefi -Pandroid.injected.signing.key.password="$PASS"
+          cp app/build/outputs/apk/release/app-release.apk ../../COODEFI-PHONE.apk
       - run: gh release upload v3.0.${{ github.run_number }} COODEFI-PHONE.apk
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
