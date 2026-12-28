@@ -67,10 +67,27 @@ input,button{font-size:.95rem;padding:.6rem .5rem}
 #chat{position:absolute;right:0;top:0;bottom:5rem;width:min(100%,320px);z-index:4;background:#061c4df2;display:flex;flex-direction:column;gap:.4rem;padding:.6rem}
 #chat-fil{flex:1;overflow:auto;display:flex;flex-direction:column;gap:.4rem}#chat .msg small{display:block;text-align:left;font-size:.7rem;font-weight:700}
 #distants .tuile video{object-fit:contain}
+/* Apparence élégante */
+#connexion,#appli{background:radial-gradient(120% 60% at 50% 0,#2456c9 0,#0b2f7a 45%,#030d2b 100%);border:2px solid #ffc814;box-shadow:0 0 0 6px #061c4d,0 0 30px #ffc81455,inset 0 1px 0 #ffffff55}
+.logo{border-radius:50%;box-shadow:0 0 0 3px #ffc81466,0 6px 18px #0008}
+.marque{letter-spacing:2px;text-shadow:0 2px 8px #0008}
+input,button{transition:transform .12s,box-shadow .2s,filter .2s}button:hover{filter:brightness(1.12)}
+.or{background:linear-gradient(160deg,#ffe680,#ffc814 50%,#e6a800);box-shadow:0 4px 14px #ffc81455,inset 0 1px 0 #fff9}
+.rouge{background:linear-gradient(160deg,#ff6b6b,#c62828)}
+#touches button{background:linear-gradient(160deg,#ffffff30,#ffffff08);border:1px solid #ffffff55;box-shadow:0 6px 14px #0007,inset 0 1px 0 #fff6}
+#touches button:active{background:#ffc814;color:#061c4d}
+#onglets button{border-radius:2rem}
+.msg{animation:arrive .25s ease-out}@keyframes arrive{from{opacity:0;transform:translateY(8px)}}
+#appel{background:radial-gradient(circle at 50% 30%,#1d4fbf,#030d2b 75%)}
+#qui{font-weight:300;letter-spacing:1px}
+#repondre{animation:pulse 1.2s infinite}@keyframes pulse{50%{box-shadow:0 0 0 14px #ffc81400,0 0 0 4px #ffc814aa}}
+#appel .barre button{border-radius:2rem}
+#distants.audio{grid-template-columns:repeat(auto-fill,minmax(110px,1fr));grid-auto-rows:110px;align-content:center;overflow:auto;padding:5rem .6rem .6rem}
+#distants.audio .tuile{background:linear-gradient(160deg,#2456c9,#0b2f7a);border:1px solid #ffc814;border-radius:1rem}
 </style></head><body>
 <section id="connexion">
   <img class="logo" src="logo.png" alt="Logo Coopec-COODEFI"><div class="marque">COODEFI <b>PHONE</b></div><p class="slogan" id="slogan"></p>
-  <input id="user" placeholder="Nom d'utilisateur"><input id="pass" type="password" placeholder="Mot de passe">
+  <input id="user" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="Nom d'utilisateur"><input id="pass" type="password" placeholder="Mot de passe">
   <input id="serveur" hidden placeholder="Serveur (ex. ws://192.168.1.10:3000)">
   <label><input type="checkbox" id="souvenir" checked> Me connecter automatiquement</label>
   <button class="or" id="entrer">Se connecter</button><p id="erreur" role="alert"></p><button id="autre">Autre réseau ? Saisir l’adresse du serveur</button>

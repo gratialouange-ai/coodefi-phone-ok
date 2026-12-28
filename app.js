@@ -17,12 +17,15 @@ async function connecter() {
   recherche = false;
   if (!adresse) {
     $('serveur').hidden = false;
-    $('erreur').textContent = 'Serveur introuvable. Vérifiez le réseau ou saisissez son adresse.';
+    $('erreur').textContent = 'Serveur introuvable. Nouvel essai…';
+    relance = setTimeout(connecter, 2000);
     return;
   }
-  compte = { user: $('user').value.trim(), pass: $('pass').value, serveur: saisie || adresse };
+  compte = { user: $('user').value.trim(), pass: $('pass').value.trim(), serveur: saisie || adresse };
   $('erreur').textContent = '';
   try { ws = new WebSocket(compte.serveur); } catch { $('erreur').textContent = 'Adresse du serveur invalide.'; return; }
+  const essaiEnCours = ws;
+  setTimeout(() => { if (essaiEnCours.readyState === 0) essaiEnCours.close(); }, 4000);
   ws.onopen = () => dire({ t: 'login', user: compte.user, pass: compte.pass });
   ws.onmessage = e => recevoir(JSON.parse(e.data)).catch(x => { alert('Appel impossible : ' + x.message); raccrocher(); });
   ws.onclose = e => {
@@ -33,7 +36,7 @@ async function connecter() {
     } else {
       $('etat').textContent = 'Serveur injoignable, nouvel essai…';
       $('erreur').textContent = 'Serveur injoignable.';
-      relance = setTimeout(connecter, 4000);
+      relance = setTimeout(connecter, 2000);
     }
   };
 }
@@ -65,24 +68,26 @@ async function recevoir(m) {
 }
 
 /* Appels et réunions : une connexion WebRTC par participant */
-// Sonnerie entrante : double coup 400 + 450 Hz. Retour d'appel : 425 Hz, 1,5 s puis 3,5 s de silence.
+// Sonneries : carillon mélodique à l'arrivée, tonalité douce pour l'appelant
 let audio;
 function sonner(type) {
   window.bureau.ring(type === 'entrant'); clearInterval(sonnerie);
   audio?.close(); audio = null;
   if (!type) return;
   audio = new AudioContext();
-  const ton = (freqs, debut, duree) => freqs.forEach(f => {
-    const o = audio.createOscillator(), g = audio.createGain();
-    o.frequency.value = f; g.gain.value = type === 'entrant' ? 0.3 : 0.1;
-    o.connect(g).connect(audio.destination);
-    o.start(audio.currentTime + debut); o.stop(audio.currentTime + debut + duree);
-  });
-  const jouer = type === 'entrant' ? () => { ton([400, 450], 0, 0.4); ton([400, 450], 0.6, 0.4); } : () => ton([425], 0, 1.5);
-  jouer(); sonnerie = setInterval(jouer, type === 'entrant' ? 3000 : 5000);
+  const note = (f, debut, duree, volume) => {
+    const t = audio.currentTime + debut, o = audio.createOscillator(), g = audio.createGain();
+    o.frequency.value = f;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(volume, t + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + duree);
+    o.connect(g).connect(audio.destination); o.start(t); o.stop(t + duree);
+  };
+  const jouer = type === 'entrant'
+    ? () => [0, 1.1].forEach(d => [659, 831, 988, 1319, 988].forEach((f, i) => { note(f, d + i * 0.13, 0.6, 0.3); note(f * 2, d + i * 0.13, 0.25, 0.06); }))
+    : () => { note(425, 0, 1.4, 0.12); note(480, 0, 1.4, 0.06); };
+  jouer(); sonnerie = setInterval(jouer, type === 'entrant' ? 3200 : 4500);
 }
 function montrer(qui, phase) {
-  window.bureau.plein(true); $('appel').hidden = false; $('qui').textContent = qui; $('phase').textContent = phase;
+  window.bureau.plein(true); $('appel').hidden = false; $('distants').classList.toggle('audio', !appel.video); $('qui').textContent = qui; $('phase').textContent = phase;
   $('repondre').hidden = !appel.entrant; $('camera').hidden = $('local').hidden = !appel.video;
   $('micro').textContent = 'Couper le micro'; $('camera').textContent = 'Couper la caméra';
 }
@@ -103,6 +108,10 @@ function pair(n) {
   if (partage) { const s = pc.getSenders().find(x => x.track?.kind === 'video'); if (s) s.replaceTrack(partage); else pc.addTrack(partage, flux); }
   pc.ontrack = e => { sonner(null); v.srcObject = e.streams[0]; $('phase').textContent = 'En communication'; };
   pc.onicecandidate = e => e.candidate && dire({ t: 'signal', salle, to: n, data: { ice: e.candidate } });
+  pc.addEventListener('connectionstatechange', () => {
+    if (pc.connectionState !== 'connected') return;
+    for (const s of pc.getSenders()) if (s.track?.kind === 'audio') { const r = s.getParameters(); if (r.encodings?.[0]) { r.encodings[0].maxBitrate = 24000; s.setParameters(r).catch(() => {}); } }
+  });
   const p = { pc, v: tuile, file: Promise.resolve() };
   pairs.set(n, p); return p;
 }
@@ -308,7 +317,7 @@ $('reunion').onclick = () => {
   $('liste-choix').replaceChildren(...annuaire.filter(c => c.n !== compte.user).map(c => {
     const l = document.createElement('label'), x = document.createElement('input');
     x.type = 'checkbox'; x.value = c.n; x.disabled = !c.ligne;
-    x.onchange = () => { if ($('liste-choix').querySelectorAll(':checked').length > 5) x.checked = false; };
+    x.onchange = () => { if ($('liste-choix').querySelectorAll(':checked').length > 49) x.checked = false; };
     l.append(x, ` ${nomDe(c.n)} (${c.n})${c.ligne ? '' : ' — hors ligne'}`); return l;
   }));
   $('choix').hidden = false;
@@ -316,6 +325,7 @@ $('reunion').onclick = () => {
 const lancer = video => {
   const liste = [...$('liste-choix').querySelectorAll(':checked')].map(x => x.value);
   if (!liste.length) return alert('Cochez au moins une personne.');
+  if (video && liste.length > 5) return alert('En vidéo : 6 participants au maximum. Lancez en audio pour un grand groupe.');
   $('choix').hidden = true; appeler(liste, video);
 };
 $('lancer-audio').onclick = () => lancer(false);
@@ -330,6 +340,7 @@ async function administrer() {
   $('user').value = $('pass').value = '';
   $('erreur').textContent = r.local ? 'Serveur actif. Les autres PC le trouvent automatiquement. Adresse de secours : ' + r.ips.map(i => `ws://${i}:3000`).join(' ou ') : 'Administration ouverte.';
 }
+for (const id of ['user', 'pass']) $(id).oninput = () => { $('erreur').textContent = ''; };
 $('entrer').onclick = () => { if ($('user').value.trim().toLowerCase() === 'admin') return administrer(); if (!ws || ws.readyState > 1) connecter(); };
 const saisis = () => $('numero').value.split(',').map(x => x.trim()).filter(Boolean);
 const cibles = () => saisis().length ? saisis() : actif ? [actif] : [];

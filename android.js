@@ -5,10 +5,18 @@ window.bureau = {
   save: async d => d ? localStorage.setItem('compte', JSON.stringify(d)) : localStorage.removeItem('compte'),
   load: async () => { try { return JSON.parse(localStorage.getItem('compte')); } catch { return null; } },
   trouver: async () => '',
-  admin: async () => ({ erreur: 'Ouvrez l’administration depuis un ordinateur.' }),
+  admin: async ({ serveur }) => {
+    const adresse = (serveur || '').split(',')[0].trim();
+    if (!adresse) return { erreur: 'Saisissez d’abord l’adresse du serveur.' };
+    location.href = adresse.replace(/^ws/, 'http');
+    return {};
+  },
   position: () => new Promise(ok => navigator.geolocation.getCurrentPosition(
     p => ok({ lat: p.coords.latitude, lon: p.coords.longitude, precision: p.coords.accuracy }), () => ok(null), { enableHighAccuracy: true, timeout: 20000 }))
 };
+
+// Sur Android, l'adresse du serveur reste toujours visible
+document.getElementById('serveur').hidden = false;
 
 // Mise à jour : propose la dernière version publiée
 const VERSION = '__VERSION__';

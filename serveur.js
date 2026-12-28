@@ -71,9 +71,9 @@ function traiter(u, m) {
     for (const v of Object.keys(db.users)) if (v !== u) noter(u, v, 'diffusion', taille), livrer(v, { t: 'msg', de: u, texte, fichier: f, diffusion: true });
     envoyer(u, { t: 'info', texte: 'Message envoyé à tout le monde.' });
   } else if (m.t === 'inviter') {
-    const cibles = [...new Set([].concat(m.to))].filter(v => v !== u && enLigne.has(v) && !occupe(v)).slice(0, 5);
+    const cibles = [...new Set([].concat(m.to))].filter(v => v !== u && enLigne.has(v) && !occupe(v)).slice(0, m.video ? 5 : 49);
     if (occupe(u)) return;
-    const log = { de: u, vers: [].concat(m.to).slice(0, 5).map(String), video: !!m.video, debut: new Date().toISOString(), statut: 'en cours', duree: 0 };
+    const log = { de: u, vers: [].concat(m.to).slice(0, 49).map(String), video: !!m.video, debut: new Date().toISOString(), statut: 'en cours', duree: 0 };
     db.appels.push(log); db.appels = db.appels.slice(-5000);
     if (!cibles.length) { log.statut = 'indisponible'; sauver(); return envoyer(u, { t: 'fin', info: 'Correspondant hors ligne ou occupé.' }); }
     const id = crypto.randomUUID();
