@@ -15,7 +15,8 @@
     "appId": "cd.coodefi.phone",
     "productName": "COODEFI PHONE",
     "win": {
-      "artifactName": "COODEFI-PHONE-Setup.exe"
+      "artifactName": "COODEFI-PHONE-Setup.exe",
+      "icon": "icon.ico"
     },
     "publish": {
       "provider": "github",
@@ -24,6 +25,7 @@
   },
   "dependencies": {
     "electron-updater": "^6.3.0",
-    "ws": "^8.18.0"
+    "ws": "^8.18.0",
+    "selfsigned": "^2.4.1"
   }
 }

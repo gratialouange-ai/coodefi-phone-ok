@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, safeStorage, Notification, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, safeStorage, Notification, dialog, powerSaveBlocker } = require('electron');
 const { execFile } = require('child_process');
 const fs = require('fs'), path = require('path'), os = require('os'), dgram = require('dgram');
 let win, quitting = false;
@@ -9,8 +9,8 @@ else app.whenReady().then(() => {
   app.setAppUserModelId('cd.coodefi.phone');
   // Lancement à l'ouverture de la session Windows (version installée)
   if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: true });
-  win = new BrowserWindow({
-    width: 430, height: 840, minWidth: 380, minHeight: 640, title: 'COODEFI PHONE',
+  win = new BrowserWindow({ icon: path.join(__dirname, 'icon.ico'),
+    width: 430, height: 840, minWidth: 320, minHeight: 500, title: 'COODEFI PHONE',
     autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), backgroundThrottling: false,
                       autoplayPolicy: 'no-user-gesture-required' }
@@ -59,7 +59,7 @@ function demarrer(mdp) {
     if (!fs.existsSync(data) && fs.existsSync(ancien)) fs.copyFileSync(ancien, data);
     Object.assign(process.env, { ADMIN_PASSWORD: mdp, PORT: String(PORT), DATA: data });
     const srv = require('./serveur.js');
-    srv.once('listening', () => { annoncer(); ok(); });
+    srv.once('listening', () => { annoncer(); powerSaveBlocker.start('prevent-app-suspension'); ok(); });
     srv.once('error', e => { delete require.cache[require.resolve('./serveur.js')]; lancement = null; echec(e); });
   });
 }
@@ -102,7 +102,7 @@ ipcMain.handle('admin', async (_, { mdp, serveur }) => {
       if (!connu) fs.writeFileSync(cle(), safeStorage.encryptString(mdp));
       url = `http://localhost:${PORT}`;
     }
-    const w = new BrowserWindow({ width: 1100, height: 760, title: 'Administration COODEFI', autoHideMenuBar: true });
+    const w = new BrowserWindow({ icon: path.join(__dirname, 'icon.ico'), width: 1100, height: 760, title: 'Administration COODEFI', autoHideMenuBar: true });
     await w.loadURL(url);
     await w.webContents.executeJavaScript(`document.getElementById('admin').value=${JSON.stringify(mdp)};document.getElementById('ouvrir').click()`);
     return { ips: Object.values(os.networkInterfaces()).flat().filter(i => i.family === 'IPv4' && !i.internal).map(i => i.address), local: miennes.includes(hote) };
@@ -110,7 +110,8 @@ ipcMain.handle('admin', async (_, { mdp, serveur }) => {
     return { erreur: e.code === 'EADDRINUSE' ? 'Le port 3000 est occupé : fermez la fenêtre noire demarrer-serveur.' : 'Serveur inaccessible : ' + e.message };
   }
 });
-ipcMain.on('quit', () => app.quit());
+// Sur le poste serveur, « Quitter » réduit la fenêtre : le serveur reste en ligne
+ipcMain.on('quit', () => lancement ? win.minimize() : app.quit());
 ipcMain.handle('save', (_, data) => {
   if (data && safeStorage.isEncryptionAvailable())
     fs.writeFileSync(file(), safeStorage.encryptString(JSON.stringify(data)));

@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const fils = new Map(), pairs = new Map(), neufs = new Set();
-const SLOGAN = 'Votre slogan COODEFI ici';
+const SLOGAN = '<span class="j">COOPEC COODEFI</span> <span class="b">: la promotion du gagne petit</span>';
 let ice = [], relance, ws, compte, actif, annuaire = [], appel, flux, sonnerie, enregistreur;
 const dire = o => ws?.readyState === 1 && ws.send(JSON.stringify(o));
 
@@ -152,6 +152,7 @@ function dessiner() {
     if (f) {
       if (f.url.startsWith('data:audio/')) { const a = new Audio(f.url); a.controls = true; d.append(a); }
       if (f.url.startsWith('data:image/')) { const i = new Image(); i.src = f.url; d.append(i); }
+      if (f.url.startsWith('data:video/')) { const v = document.createElement('video'); v.src = f.url; v.controls = true; d.append(v); }
       const l = document.createElement('a'); l.href = f.url; l.download = f.nom; l.textContent = f.nom; d.append(l);
     }
     return d;
@@ -169,7 +170,7 @@ function envoyer(contenu) {
   ajouter(actif, { moi: true, ...contenu }); return true;
 }
 function joindre(blob, nom) {
-  if (blob.size > 2e6) return alert('Fichier trop grand : 2 Mo au maximum.');
+  if (blob.size > 25e6) return alert('Fichier trop grand : 25 Mo au maximum.');
   const r = new FileReader(), cible = actif;
   r.onload = () => { if (cible === actif) envoyer({ fichier: { nom, url: r.result } }); else alert('Envoi annulé : conversation changée.'); };
   r.readAsDataURL(blob);
@@ -211,7 +212,8 @@ for (const k of '123456789*0#') {
 }
 $('virgule').onclick = () => { $('numero').value += ','; };
 $('effacer').onclick = () => { $('numero').value = $('numero').value.slice(0, -1); };
-$('slogan').textContent = $('slogan2').textContent = SLOGAN;
+$('slogan').innerHTML = $('slogan2').innerHTML = SLOGAN;
+$('autre').onclick = () => { $('serveur').hidden = false; $('serveur').focus(); };
 
 /* Bande passante : octets échangés pendant les appels, toutes les 5 secondes */
 setInterval(async () => {

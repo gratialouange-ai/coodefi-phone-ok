@@ -49,6 +49,9 @@ function quitter(u) {
 }
 const occupe = u => [...salles.values()].some(s => s.membres.has(u) || s.invites.has(u));
 
+// Circulation récente (sans le contenu) pour les graphiques
+const flux = [];
+function noter(de, vers, type, octets) { flux.push({ de, vers, type, octets, t: Date.now() }); if (flux.length > 200) flux.shift(); }
 function traiter(u, m) {
   const num = v => Number.isFinite(v) && v >= 0 && v < 1e9 ? v : 0;
   if (m.t === 'stats') {
@@ -59,12 +62,13 @@ function traiter(u, m) {
       db.positions[u] = { lat: m.lat, lon: m.lon, precision: num(m.precision), date: new Date().toISOString() };
   } else if (m.t === 'msg' || m.t === 'diffuser') {
     const texte = typeof m.texte === 'string' ? m.texte.slice(0, 5000) : undefined;
-    const f = m.fichier && typeof m.fichier.url === 'string' && m.fichier.url.startsWith('data:') && m.fichier.url.length < 3e6
+    const f = m.fichier && typeof m.fichier.url === 'string' && m.fichier.url.startsWith('data:') && m.fichier.url.length < 35e6
       ? { nom: String(m.fichier.nom).slice(0, 200), url: m.fichier.url } : undefined;
     if (!texte && !f) return;
-    if (m.t === 'msg') { if (db.users[m.to]) livrer(m.to, { t: 'msg', de: u, texte, fichier: f }); return; }
+    const taille = f ? f.url.length : texte.length;
+    if (m.t === 'msg') { if (db.users[m.to]) noter(u, m.to, f ? 'fichier' : 'message', taille), livrer(m.to, { t: 'msg', de: u, texte, fichier: f }); return; }
     if (!db.users[u].diffusion) return envoyer(u, { t: 'info', texte: 'Diffusion non autorisée.' });
-    for (const v of Object.keys(db.users)) if (v !== u) livrer(v, { t: 'msg', de: u, texte, fichier: f, diffusion: true });
+    for (const v of Object.keys(db.users)) if (v !== u) noter(u, v, 'diffusion', taille), livrer(v, { t: 'msg', de: u, texte, fichier: f, diffusion: true });
     envoyer(u, { t: 'info', texte: 'Message envoyé à tout le monde.' });
   } else if (m.t === 'inviter') {
     const cibles = [...new Set([].concat(m.to))].filter(v => v !== u && enLigne.has(v) && !occupe(v)).slice(0, 5);
@@ -99,6 +103,12 @@ async function api(req, res) {
     res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': fs.statSync(exe).size, 'Content-Disposition': 'attachment; filename="COODEFI-PHONE-Setup.exe"' });
     return fs.createReadStream(exe).pipe(res);
   }
+  // Téléphone dans le navigateur
+  if (req.method === 'GET' && req.url === '/phone') return rep(200, fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8')
+    .replace('<head>', '<head><meta name="viewport" content="width=device-width,initial-scale=1">')
+    .replace('<script src="app.js">', '<script src="web.js"></script><script src="app.js">'), 'text/html; charset=utf-8');
+  if (req.method === 'GET' && req.url === '/logo.png') return rep(200, fs.readFileSync(path.join(__dirname, 'logo.png')), 'image/png');
+  if (req.method === 'GET' && (req.url === '/app.js' || req.url === '/web.js')) return rep(200, fs.readFileSync(path.join(__dirname, req.url.slice(1))), 'text/javascript; charset=utf-8');
   const ip = adresse(req);
   if (bloque(ip)) return rep(429, { erreur: 'Trop d’essais. Attendez 5 minutes.' });
   if (!egal(String(req.headers['x-admin'] || ''), encodeURIComponent(ADMIN))) { echec(ip); return rep(401, { erreur: 'Mot de passe administrateur incorrect.' }); }
@@ -107,7 +117,7 @@ async function api(req, res) {
     users: Object.entries(db.users).map(([n, x]) => ({ n, nom: x.nom || '', diffusion: x.diffusion, ligne: enLigne.has(n), position: db.positions[n],
       env: 0, recu: 0, ...db.conso[jour()]?.[n], kbps: Date.now() - (debits.get(n)?.t || 0) < 12000 ? debits.get(n).kbps : 0 })),
     actifs: [...salles].map(([id, s]) => ({ id, de: s.log.de, membres: [...s.membres], invites: [...s.invites], video: s.log.video, debut: s.log.debut })),
-    appels: db.appels.slice(-1000).reverse() });
+    flux: flux.filter(x => Date.now() - x.t < 60000), appels: db.appels.slice(-1000).reverse() });
   if (req.method === 'POST' && req.url.startsWith('/api/couper/')) {
     const id = req.url.slice(12);
     if (salles.has(id)) cloturer(id);
@@ -135,7 +145,7 @@ async function api(req, res) {
 
 const tls = process.env.CERT && { cert: fs.readFileSync(process.env.CERT), key: fs.readFileSync(process.env.KEY) };
 const serveur = tls ? https.createServer(tls, api) : http.createServer(api);
-const wss = new WebSocketServer({ server: serveur, maxPayload: 4e6 }).on('connection', (ws, req) => {
+const wss = new WebSocketServer({ server: serveur, maxPayload: 36e6 }).on('connection', (ws, req) => {
   let u;
   const delai = setTimeout(() => u || ws.close(), 10000);
   ws.on('error', () => {});
@@ -156,10 +166,28 @@ const wss = new WebSocketServer({ server: serveur, maxPayload: 4e6 }).on('connec
   ws.on('close', () => { if (u && enLigne.get(u) === ws) { quitter(u); enLigne.delete(u); annuaire(); } });
 });
 wss.on('error', () => {});
+
+// HTTPS (port 3443) : obligatoire pour le micro et la caméra dans un navigateur
+function certificat() {
+  const fichier = path.join(path.dirname(FICHIER), 'certificat.json');
+  if (fs.existsSync(fichier)) return JSON.parse(fs.readFileSync(fichier));
+  const ips = Object.values(require('os').networkInterfaces()).flat().filter(i => i.family === 'IPv4').map(i => ({ type: 7, ip: i.address }));
+  const c = require('selfsigned').generate([{ name: 'commonName', value: 'COODEFI PHONE' }], { days: 825, keySize: 2048, algorithm: 'sha256',
+    extensions: [{ name: 'subjectAltName', altNames: [{ type: 2, value: 'localhost' }, ...ips] }] });
+  const r = { key: c.private, cert: c.cert };
+  fs.writeFileSync(fichier, JSON.stringify(r));
+  return r;
+}
+const web = https.createServer(certificat(), api);
+const wssWeb = new WebSocketServer({ server: web, maxPayload: 36e6 });
+wssWeb.on('connection', (ws, req) => wss.emit('connection', ws, req));
+wssWeb.on('error', () => {});
+web.on('error', e => console.error(e.message));
 serveur.on('error', e => console.error(e.message));
 serveur.listen(PORT, () => {
+  web.listen(Number(process.env.PORT_WEB) || 3443);
   setInterval(() => {
-    for (const ws of wss.clients) { if (!ws.vivant) ws.terminate(); else { ws.vivant = false; ws.ping(); } }
+    for (const ws of [...wss.clients, ...wssWeb.clients]) { if (!ws.vivant) ws.terminate(); else { ws.vivant = false; ws.ping(); } }
     sauver();
   }, 30000);
   console.log(`COODEFI serveur : ${tls ? 'https' : 'http'}://localhost:${PORT}`);

@@ -32,17 +32,36 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--jaune)}
 #local{width:130px;border:2px solid var(--jaune);border-radius:10px}
 .barre{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
 small{font-size:11px;color:#b9c7ea;text-align:center}
+
+/* Adaptation automatique à la taille de la fenêtre */
+html{font-size:clamp(10px,min(1.8vh,4vw),18px)}
+#connexion,#appli{max-width:max(360px,58vh);height:100%;overflow:hidden;padding:.8rem;gap:.55rem}
+input,button{font-size:.95rem;padding:.6rem .5rem}
+.marque{font-size:1.5rem}
+.slogan{font-style:italic;font-weight:700;font-size:.85rem}.slogan .j{color:#ffc814}.slogan .b{color:#5cc8ff}
+.ecran{background:linear-gradient(160deg,#fff,#dbe7ff);border:2px solid #ffc814;border-radius:1.2rem;padding:.6rem .8rem;text-align:center;box-shadow:inset 0 2px 10px #0b2f7a40,0 4px 14px #0006}
+.ecran p{font-size:.75rem}#etat::before{content:"● ";color:#1faa59}
+#numero{font-size:1.9rem;font-weight:300;letter-spacing:3px;padding:.2rem}
+#titre{font-weight:700;font-size:.95rem!important;color:#0b2f7a}
+#v-clavier{overflow:hidden}
+#touches{container-type:size;flex:1;min-height:0;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(4,minmax(0,1fr));gap:0;justify-items:center;align-items:center}
+#touches button{width:min(28cqw,22cqh);height:min(28cqw,22cqh);padding:0;font-size:min(11cqh,11cqw)}
+.credit{font-size:9px;color:#8fa3d6;text-align:center}
+#autre{background:none;border:0;text-decoration:underline;font-size:.8rem}
+.msg video{max-width:100%;display:block}
+.logo{height:3.6rem;width:3.6rem;align-self:center;flex:none}
 </style></head><body>
 <section id="connexion">
-  <div class="marque">COODEFI <b>PHONE</b></div><p class="slogan" id="slogan"></p>
+  <img class="logo" src="logo.png" alt="Logo Coopec-COODEFI"><div class="marque">COODEFI <b>PHONE</b></div><p class="slogan" id="slogan"></p>
   <input id="user" placeholder="Nom d'utilisateur"><input id="pass" type="password" placeholder="Mot de passe">
   <input id="serveur" hidden placeholder="Serveur (ex. ws://192.168.1.10:3000)">
   <label><input type="checkbox" id="souvenir" checked> Me connecter automatiquement</label>
-  <button class="or" id="entrer">Se connecter</button><p id="erreur" role="alert"></p>
+  <button class="or" id="entrer">Se connecter</button><p id="erreur" role="alert"></p><button id="autre">Autre réseau ? Saisir l’adresse du serveur</button>
   <small>Outil professionnel : la position de ce poste et la consommation réseau sont visibles par l'administrateur.</small>
+  <div class="credit">Developed by LOUANGE Gratia</div>
 </section>
 <div id="appli" hidden>
-  <div class="marque">COODEFI <b>PHONE</b></div><p class="slogan" id="slogan2"></p>
+  <img class="logo" src="logo.png" alt="Logo Coopec-COODEFI"><div class="marque">COODEFI <b>PHONE</b></div><p class="slogan" id="slogan2"></p>
   <div class="ecran"><p id="etat"></p><input id="numero" placeholder="Numéro"><p id="titre">Aucun correspondant choisi</p></div>
   <nav id="onglets"><button data-v="clavier" class="actif">Clavier</button><button data-v="contacts">Contacts</button><button data-v="messages">Messages</button></nav>
   <div class="vue" id="v-clavier"><div id="touches"></div>
@@ -54,6 +73,7 @@ small{font-size:11px;color:#b9c7ea;text-align:center}
     <div class="rang"><input id="texte" placeholder="Votre message"><button class="or" id="envoyer">Envoyer</button></div></div>
   <div class="rang"><button class="or" id="audio">Appel audio</button><button class="or" id="video">Appel vidéo</button></div>
   <small>Position et consommation visibles par l'administrateur.</small>
+  <div class="credit">Developed by LOUANGE Gratia</div>
 </div>
 <div id="appel" hidden>
   <h2 id="qui"></h2><p id="phase"></p><div id="distants"></div><video id="local" autoplay playsinline muted></video>
