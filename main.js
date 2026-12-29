@@ -86,6 +86,8 @@ ipcMain.handle('trouver', () => new Promise(ok => {
     for (const a of new Set(['255.255.255.255', ...diffusions])) s.send('COODEFI?', 3001, a, () => {});
   });
 }));
+// Nouveau mot de passe admin choisi dans l'administration
+process.on('coodefi-admin', m => fs.writeFileSync(cle(), safeStorage.encryptString(m)));
 ipcMain.handle('admin', async (_, { mdp, serveur }) => {
   try {
     const miennes = ['localhost', '127.0.0.1', ...Object.values(os.networkInterfaces()).flat().map(i => i.address)];

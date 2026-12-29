@@ -1,6 +1,6 @@
 const http = require('http'), https = require('https'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 const { WebSocketServer } = require('ws');
-const ADMIN = process.env.ADMIN_PASSWORD, PORT = process.env.PORT || 3000;
+let ADMIN = process.env.ADMIN_PASSWORD, PORT = process.env.PORT || 3000;
 if (!ADMIN || ADMIN.length < 8) { console.error('Définissez ADMIN_PASSWORD (8 caractères minimum).'); process.exit(1); }
 const FICHIER = process.env.DATA || path.join(__dirname, 'donnees.json');
 const db = fs.existsSync(FICHIER) ? JSON.parse(fs.readFileSync(FICHIER)) : { users: {}, appels: [] };
@@ -51,7 +51,7 @@ const occupe = u => [...salles.values()].some(s => s.membres.has(u) || s.invites
 
 // Circulation récente (sans le contenu) pour les graphiques
 const flux = [];
-function noter(de, vers, type, octets) { flux.push({ de, vers, type, octets, t: Date.now() }); if (flux.length > 200) flux.shift(); }
+function noter(de, vers, type, octets) { flux.push({ de, vers, type, octets, t: Date.now() }); (db.historique ||= []).push({ de, vers, type, octets, t: Date.now() }); db.historique = db.historique.slice(-1000); if (flux.length > 200) flux.shift(); }
 function traiter(u, m) {
   const num = v => Number.isFinite(v) && v >= 0 && v < 1e9 ? v : 0;
   if (m.t === 'stats') {
@@ -66,14 +66,16 @@ function traiter(u, m) {
       ? { nom: String(m.fichier.nom).slice(0, 200), url: m.fichier.url } : undefined;
     if (!texte && !f) return;
     const taille = f ? f.url.length : texte.length;
-    if (m.t === 'msg') { if (db.users[m.to]) noter(u, m.to, f ? 'fichier' : 'message', taille), livrer(m.to, { t: 'msg', de: u, texte, fichier: f }); return; }
+    if (m.t === 'msg') { if (db.users[m.to]) noter(u, m.to, f ? 'fichier' : 'message', taille), livrer(m.to, { t: 'msg', de: u, texte, fichier: f, id: String(m.id || '').slice(0, 40) }); return; }
     if (!db.users[u].diffusion) return envoyer(u, { t: 'info', texte: 'Diffusion non autorisée.' });
     for (const v of Object.keys(db.users)) if (v !== u) noter(u, v, 'diffusion', taille), livrer(v, { t: 'msg', de: u, texte, fichier: f, diffusion: true });
     envoyer(u, { t: 'info', texte: 'Message envoyé à tout le monde.' });
+  } else if (m.t === 'lu') {
+    if (Object.hasOwn(db.users, m.to) && Array.isArray(m.ids)) livrer(m.to, { t: 'lu', de: u, ids: m.ids.slice(0, 200).map(String) });
   } else if (m.t === 'inviter') {
-    const cibles = [...new Set([].concat(m.to))].filter(v => v !== u && enLigne.has(v) && !occupe(v)).slice(0, m.video ? 5 : 49);
+    const cibles = [...new Set([].concat(m.to))].filter(v => v !== u && enLigne.has(v) && !occupe(v)).slice(0, m.video ? 5 : 59);
     if (occupe(u)) return;
-    const log = { de: u, vers: [].concat(m.to).slice(0, 49).map(String), video: !!m.video, debut: new Date().toISOString(), statut: 'en cours', duree: 0 };
+    const log = { de: u, vers: [].concat(m.to).slice(0, 59).map(String), video: !!m.video, debut: new Date().toISOString(), statut: 'en cours', duree: 0 };
     db.appels.push(log); db.appels = db.appels.slice(-5000);
     if (!cibles.length) { log.statut = 'indisponible'; sauver(); return envoyer(u, { t: 'fin', info: 'Correspondant hors ligne ou occupé.' }); }
     const id = crypto.randomUUID();
@@ -122,11 +124,19 @@ async function api(req, res) {
     users: Object.entries(db.users).map(([n, x]) => ({ n, nom: x.nom || '', diffusion: x.diffusion, ligne: enLigne.has(n), position: db.positions[n],
       env: 0, recu: 0, ...db.conso[jour()]?.[n], kbps: Date.now() - (debits.get(n)?.t || 0) < 12000 ? debits.get(n).kbps : 0 })),
     actifs: [...salles].map(([id, s]) => ({ id, de: s.log.de, membres: [...s.membres], invites: [...s.invites], video: s.log.video, debut: s.log.debut })),
-    flux: flux.filter(x => Date.now() - x.t < 60000), appels: db.appels.slice(-1000).reverse() });
+    flux: flux.filter(x => Date.now() - x.t < 60000), historique: (db.historique || []).slice(-200).reverse(), appels: db.appels.slice(-1000).reverse() });
   if (req.method === 'POST' && req.url.startsWith('/api/couper/')) {
     const id = req.url.slice(12);
     if (salles.has(id)) cloturer(id);
     return rep(200, { ok: true });
+  }
+  if (req.method === 'POST' && req.url === '/api/flux/effacer') { db.historique = []; flux.length = 0; sauver(); return rep(200, { ok: true }); }
+  if (req.method === 'POST' && req.url === '/api/admin') {
+    let c = '';
+    for await (const x of req) { c += x; if (c.length > 1000) return req.destroy(); }
+    let mdp; try { mdp = String(JSON.parse(c).mdp || ''); } catch { return rep(400, { erreur: 'Données invalides' }); }
+    if (mdp.length < 8) return rep(400, { erreur: 'Mot de passe admin : 8 caractères minimum.' });
+    ADMIN = mdp; process.emit('coodefi-admin', mdp); return rep(200, { ok: true });
   }
   if (req.url !== '/api/users' || !['POST', 'DELETE'].includes(req.method)) return rep(404, { erreur: 'Introuvable' });
   let corps = '';

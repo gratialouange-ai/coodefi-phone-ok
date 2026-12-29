@@ -52,8 +52,9 @@ async function recevoir(m) {
   } else if (m.t === 'droits') $('diffuser').hidden = !m.diffusion;
   else if (m.t === 'annuaire') { annuaire = m.liste; liste(); }
   else if (m.t === 'info') alert(m.texte);
+  else if (m.t === 'lu') { for (const x of fils.get(m.de) || []) if (m.ids.includes(x.id)) x.lu = true; if (m.de === actif) dessiner(); }
   else if (m.t === 'msg') {
-    ajouter(m.de, { texte: (m.diffusion ? '📢 ' : '') + (m.texte || ''), fichier: m.fichier });
+    ajouter(m.de, { texte: (m.diffusion ? '📢 ' : '') + (m.texte || ''), fichier: m.fichier, id: m.id });
     if (m.diffusion) window.bureau.ring(true), setTimeout(() => appel?.entrant || window.bureau.ring(false), 2000);
   } else if (m.t === 'appel') {
     appel = { salle: m.salle, video: m.video, entrant: true };
@@ -78,7 +79,7 @@ function sonner(type) {
   const note = (f, debut, duree, volume) => {
     const t = audio.currentTime + debut, o = audio.createOscillator(), g = audio.createGain();
     o.frequency.value = f;
-    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(volume, t + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + duree);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(volume * Number(localStorage.getItem('volume') ?? 1), t + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + duree);
     o.connect(g).connect(audio.destination); o.start(t); o.stop(t + duree);
   };
   const jouer = type === 'entrant'
@@ -87,7 +88,7 @@ function sonner(type) {
   jouer(); sonnerie = setInterval(jouer, type === 'entrant' ? 3200 : 4500);
 }
 function montrer(qui, phase) {
-  window.bureau.plein(true); $('appel').hidden = false; $('distants').classList.toggle('audio', !appel.video); $('qui').textContent = qui; $('phase').textContent = phase;
+  noterAppel(qui); $('appel').hidden = false; $('distants').classList.toggle('audio', !appel.video); $('qui').textContent = qui; $('phase').textContent = phase;
   $('repondre').hidden = !appel.entrant; $('camera').hidden = $('local').hidden = !appel.video;
   $('micro').textContent = 'Couper le micro'; $('camera').textContent = 'Couper la caméra';
 }
@@ -194,7 +195,7 @@ function finir() {
   sonner(null); appel = null;
   pairs.forEach(p => { p.pc.close(); p.v.remove(); }); pairs.clear();
   flux?.getTracks().forEach(t => t.stop()); flux = null; $('local').srcObject = null;
-  $('appel').hidden = true; window.bureau.plein(false);
+  $('appel').hidden = true; window.bureau.plein(false); grand = false;
 }
 const raccrocher = () => { dire({ t: 'quitter' }); finir(); };
 function basculer(type, id, nom) {
@@ -227,7 +228,7 @@ function dessiner() {
       if (f.url.startsWith('data:video/')) { const v = document.createElement('video'); v.src = f.url; v.controls = true; d.append(v); }
       const l = document.createElement('a'); l.href = f.url; l.download = f.nom; l.textContent = '📄 ' + f.nom; d.append(l);
     }
-    const h = document.createElement('span'); h.className = 'heure'; h.textContent = m.h + (m.moi ? ' ✓' : ''); d.append(h);
+    const h = document.createElement('span'); h.className = 'heure'; h.textContent = m.h + (m.moi ? (m.lu ? ' ✓✓' : ' ✓') : ''); d.append(h);
     return d;
   }));
   $('fil').scrollTop = $('fil').scrollHeight;
@@ -236,12 +237,13 @@ function ajouter(n, m) {
   if (!fils.has(n)) fils.set(n, []);
   m.h = new Date().toLocaleTimeString('fr', { hour: '2-digit', minute: '2-digit' });
   fils.get(n).push(m);
-  if (n === actif) dessiner(); else if (!m.moi) { neufs.add(n); liste(); }
+  if (n === actif) { dessiner(); setTimeout(marquerLu); } else if (!m.moi) { neufs.add(n); liste(); }
 }
 function envoyer(contenu) {
   if (!actif) return alert('Choisissez un correspondant.');
-  if (!dire({ t: 'msg', to: actif, ...contenu })) return alert('Serveur injoignable.');
-  ajouter(actif, { moi: true, ...contenu }); return true;
+  const id = Date.now() + '-' + Math.random().toString(36).slice(2, 7);
+  if (!dire({ t: 'msg', to: actif, id, ...contenu })) return alert('Serveur injoignable.');
+  ajouter(actif, { moi: true, id, ...contenu }); return true;
 }
 function joindre(blob, nom) {
   if (blob.size > 25e6) return alert('Fichier trop grand : 25 Mo au maximum.');
@@ -317,7 +319,7 @@ $('reunion').onclick = () => {
   $('liste-choix').replaceChildren(...annuaire.filter(c => c.n !== compte.user).map(c => {
     const l = document.createElement('label'), x = document.createElement('input');
     x.type = 'checkbox'; x.value = c.n; x.disabled = !c.ligne;
-    x.onchange = () => { if ($('liste-choix').querySelectorAll(':checked').length > 49) x.checked = false; };
+    x.onchange = () => { if ($('liste-choix').querySelectorAll(':checked').length > 59) x.checked = false; };
     l.append(x, ` ${nomDe(c.n)} (${c.n})${c.ligne ? '' : ' — hors ligne'}`); return l;
   }));
   $('choix').hidden = false;
@@ -331,6 +333,53 @@ const lancer = video => {
 $('lancer-audio').onclick = () => lancer(false);
 $('lancer-video').onclick = () => lancer(true);
 $('annuler-choix').onclick = () => { $('choix').hidden = true; };
+
+/* Accusés de lecture */
+function marquerLu() {
+  if (!actif || $('v-messages').hidden || document.hidden) return;
+  const neufsLus = (fils.get(actif) || []).filter(m => !m.moi && m.id && !m.vu);
+  if (neufsLus.length && dire({ t: 'lu', to: actif, ids: neufsLus.map(m => m.id) })) neufsLus.forEach(m => m.vu = true);
+}
+document.addEventListener('visibilitychange', marquerLu);
+
+/* Réglages */
+const historique = () => { try { return JSON.parse(localStorage.getItem('histo')) || []; } catch { return []; } };
+function voirHistorique() {
+  $('histo').replaceChildren(...historique().map(x => { const p = document.createElement('p'); p.textContent = x; return p; }));
+}
+function noterAppel(qui) {
+  localStorage.setItem('histo', JSON.stringify([`${new Date().toLocaleString('fr')} · ${appel.entrant ? '↙ reçu' : '↗ émis'} · ${appel.video ? '📹' : '📞'} ${qui}`, ...historique()].slice(0, 100)));
+  voirHistorique();
+}
+voirHistorique();
+$('vider').onclick = () => { localStorage.removeItem('histo'); voirHistorique(); };
+$('volume').value = localStorage.getItem('volume') ?? 1;
+$('volume').oninput = () => localStorage.setItem('volume', $('volume').value);
+$('essai').onclick = () => { if (appel) return; sonner('entrant'); setTimeout(() => { if (!appel) sonner(null); }, 3000); };
+$('reconnecter').onclick = () => { if (ws?.readyState === 1) ws.close(); else connecter(); };
+$('d-ok').onclick = () => {
+  const [u, p, s] = ['d-user', 'd-pass', 'd-serveur'].map(i => $(i).value.trim());
+  if (!u || !p || !/^wss?:\/\/\S+$/.test(s)) return alert('Remplissez les trois cases. L’adresse commence par ws:// ou wss://');
+  $('user').value = u; $('pass').value = p; $('serveur').value = s; $('d-pass').value = '';
+  if (ws) { ws.onclose = ws.onmessage = null; ws.close(); ws = null; }
+  finir(); connecter();
+};
+const LANGUES = {
+  fr: ['Clavier', 'Contacts', 'Messages', 'Appel audio', 'Appel vidéo', 'Réunion', 'Effacer', '🔄 Reconnexion', '🔓 Se déconnecter', '⏻ Quitter'],
+  en: ['Keypad', 'Contacts', 'Messages', 'Audio call', 'Video call', 'Meeting', 'Delete', '🔄 Reconnect', '🔓 Log out', '⏻ Quit']
+};
+function traduire(l) {
+  const cibles = [...document.querySelectorAll('#onglets button')].slice(0, 3).concat(['audio', 'video', 'reunion', 'effacer', 'reconnecter', 'sortir', 'quitter'].map($));
+  cibles.forEach((e, i) => { e.textContent = LANGUES[l][i]; });
+  $('langue').value = l; localStorage.setItem('langue', l);
+}
+$('langue').onchange = () => traduire($('langue').value);
+traduire(localStorage.getItem('langue') === 'en' ? 'en' : 'fr');
+
+/* Pendant l'appel */
+let grand = false;
+$('ecran-plein').onclick = () => { grand = !grand; window.bureau.plein(grand); if (!navigator.userAgent.includes('Electron')) grand ? document.documentElement.requestFullscreen?.() : document.exitFullscreen?.().catch(() => {}); };
+$('chat-fermer').onclick = () => { $('chat').hidden = true; };
 
 /* Boutons */
 async function administrer() {
@@ -347,8 +396,9 @@ const cibles = () => saisis().length ? saisis() : actif ? [actif] : [];
 $('audio').onclick = () => appeler(cibles(), false);
 $('video').onclick = () => appeler(cibles(), true);
 function onglet(nom) {
-  for (const v of ['clavier', 'contacts', 'messages']) $('v-' + v).hidden = v !== nom;
+  for (const v of ['clavier', 'contacts', 'messages', 'reglages']) $('v-' + v).hidden = v !== nom;
   $('appli').dataset.v = nom;
+  setTimeout(marquerLu);
   document.querySelectorAll('#onglets button').forEach(b => b.classList.toggle('actif', b.dataset.v === nom));
 }
 document.querySelectorAll('#onglets button').forEach(b => b.onclick = () => onglet(b.dataset.v));

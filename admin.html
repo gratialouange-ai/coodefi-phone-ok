@@ -4,16 +4,22 @@
 <style>body{margin:0;font-family:"Segoe UI",sans-serif;background:#f4f7fd;color:#14213d}header{background:#0b2f7a;color:#fff;padding:14px 20px;border-bottom:5px solid #ffc814}header b{font-size:20px;margin-right:20px}
 input,button{padding:8px 11px;border:1px solid #c9d4ec;border-radius:7px;margin:2px}button{background:#fff;cursor:pointer;font-weight:600}nav button.actif,.or{background:#ffc814;border-color:#ffc814}
 main{padding:18px;overflow-x:auto}table{width:100%;border-collapse:collapse;background:#fff;margin-bottom:16px}td,th{padding:8px;border-bottom:1px solid #e1e8f5;text-align:left}
-#tuiles{display:flex;flex-wrap:wrap;gap:12px}#tuiles div{background:#0b2f7a;color:#fff;border-radius:12px;padding:16px 22px;min-width:170px}#tuiles b{display:block;font-size:28px;color:#ffc814}#carte{height:65vh}[hidden]{display:none!important}meter{width:160px}</style></head><body>
+#tuiles{display:flex;flex-wrap:wrap;gap:12px}#tuiles div{background:#0b2f7a;color:#fff;border-radius:12px;padding:16px 22px;min-width:170px}#tuiles b{display:block;font-size:28px;color:#ffc814}#carte{height:65vh}[hidden]{display:none!important}meter{width:160px}/* Thème futuriste */
+body{background:radial-gradient(circle at 20% 0,#12306e,#030a1f 60%) fixed;color:#e6efff}header{background:#06143acc;box-shadow:0 0 25px #00d4ff55;border-bottom-color:#00d4ff}
+table,svg{background:#0a1a44!important;border:1px solid #00d4ff55;border-radius:10px}td,th{border-color:#00d4ff33}th{color:#00d4ff}h2,h3{color:#ffc814}svg text{fill:#e6efff}svg rect+text{fill:#e6efff}
+input,button{background:#0a1a44;color:#e6efff;border-color:#00d4ff66}button.or,nav button.actif{color:#061c4d}
+svg rect{animation:grandir .8s ease-out}@keyframes grandir{from{opacity:0}}svg polyline{stroke:#00d4ff;filter:drop-shadow(0 0 6px #00d4ff)}
+#tuiles div{background:linear-gradient(150deg,#1550c4,#06143a);border:1px solid #00d4ff;box-shadow:0 0 18px #00d4ff44}
+</style></head><body>
 <header><b>Administration COODEFI PHONE</b><nav id="nav" hidden></nav></header><main>
-<div id="porte"><input id="admin" type="password" placeholder="Mot de passe administrateur"><button class="or" id="ouvrir">Ouvrir</button></div>
+<div id="porte"><input id="admin" type="password" placeholder="Mot de passe administrateur"><button onclick="oeil('admin')">👁</button><button class="or" id="ouvrir">Ouvrir</button></div>
 <p id="info" role="status"></p>
 <section id="bord" hidden><div id="tuiles"></div><h3>Appels en cours</h3><table id="actifs"></table></section>
-<section id="utilisateurs" hidden><input id="n" placeholder="Utilisateur (ex. 0001)"><input id="nom" placeholder="Nom complet"><input id="mdp" type="password" placeholder="Mot de passe"><button class="or" id="creer">Créer</button><table id="users"></table></section>
+<section id="utilisateurs" hidden><input id="n" placeholder="Utilisateur (ex. 0001)"><input id="nom" placeholder="Nom complet"><input id="mdp" type="password" placeholder="Mot de passe"><button onclick="oeil('mdp')">👁</button><button class="or" id="creer">Créer</button><table id="users"></table><h3>🔐 Mot de passe administrateur</h3><input id="nadmin" type="password" placeholder="Nouveau (8 caractères min.)"><button onclick="oeil('nadmin')">👁</button><button class="or" id="changer-admin">Accepter la modification</button></section>
 <section id="appels" hidden><input id="filtre" placeholder="Rechercher un nom, une date, un statut"><button id="csv">Exporter en CSV</button><table id="journal"></table></section>
 <section id="bande" hidden><p>Consommation d’aujourd’hui (jour UTC)</p><table id="conso"></table></section>
 <section id="graphes" hidden><h3>Consommation par utilisateur aujourd’hui (bleu : envoyé, jaune : reçu)</h3><div id="g-conso"></div><h3>Débit total des appels (depuis l’ouverture)</h3><div id="g-debit"></div><h3>Appels des 7 derniers jours</h3><div id="g-jours"></div><h3>Résultat des appels</h3><div id="g-statut"></div></section>
-<section id="flux" hidden><p>Bleu : appel (audio et vidéo vont directement d’un poste à l’autre). Jaune : message, fichier ou diffusion, qui passent par le serveur (60 dernières secondes).</p><div id="g-flux"></div><table id="flux-liste"></table></section>
+<section id="flux" hidden><p>Bleu : appel (audio et vidéo vont directement d’un poste à l’autre). Jaune : message, fichier ou diffusion, qui passent par le serveur (60 dernières secondes).</p><div id="g-flux"></div><table id="flux-liste"></table><h3>🗂 Anciennes circulations</h3><button id="effacer-flux">🗑 Supprimer l’historique</button><table id="anciennes"></table></section>
 <section id="positions" hidden><div id="carte"></div></section>
 </main><script>
 const $=i=>document.getElementById(i);let cle='',etat,carte,reperes,cadre=false;
@@ -35,7 +41,7 @@ function dessiner(){
   $('tuiles').replaceChildren(...[[u.filter(x=>x.ligne).length+' / '+u.length,'utilisateurs en ligne'],[etat.actifs.length,'appels en cours'],[etat.appels.filter(a=>new Date(a.debut).toDateString()===new Date().toDateString()).length,'appels aujourd’hui'],[taille(total),'volume du jour']].map(([v,t])=>el('div',[el('b',String(v)),t])));
   table('actifs',['Début','Appelant','En ligne','Sonne chez','Type',''],etat.actifs.map(a=>[quand(a.debut),a.de,a.membres.join(', '),a.invites.join(', '),a.video?'Vidéo':'Audio',bouton('Couper',async()=>{if(confirm('Couper cet appel ?')){await api('/api/couper/'+a.id,'POST');charger()}})]));
   table('users',['Utilisateur','Nom complet','État','Message à tous','Actions'],u.map(x=>{const c=bouton(x.diffusion?'✔ Autorisé — Retirer':'Autoriser',()=>changer('POST',{n:x.n,diffusion:!x.diffusion}));if(x.diffusion)c.className='or';
-    return[x.n,el('span',[x.nom||'—',bouton('Modifier',()=>{const nom=$('nom').value.trim();if(!nom){$('info').textContent='Tapez le nom dans la case Nom complet en haut, puis recliquez sur Modifier.';$('nom').focus();return}$('nom').value='';changer('POST',{n:x.n,nom})})]),x.ligne?'En ligne':'Hors ligne',c,el('span',[bouton('Changer le mot de passe',()=>{const mdp=$('mdp').value;if(!mdp){$('info').textContent='Tapez le nouveau mot de passe dans la case Mot de passe en haut, puis recliquez.';$('mdp').focus();return}$('mdp').value='';changer('POST',{n:x.n,mdp})}),bouton('Supprimer',()=>{if(confirm('Supprimer '+x.n+' ?'))changer('DELETE',{n:x.n})})])]}));
+    return[x.n,el('span',[x.nom||'—',bouton('Modifier',()=>{const nom=$('nom').value.trim();if(!nom){$('info').textContent='Tapez le nom dans la case Nom complet en haut, puis recliquez sur Modifier.';$('nom').focus();return}if(!confirm('Accepter la modification du nom de '+x.n+' ?'))return;$('nom').value='';changer('POST',{n:x.n,nom})})]),x.ligne?'✅ En ligne':'❌ Hors ligne',c,el('span',[bouton('Changer le mot de passe',()=>{const mdp=$('mdp').value;if(!mdp){$('info').textContent='Tapez le nouveau mot de passe dans la case Mot de passe en haut, puis recliquez.';$('mdp').focus();return}if(!confirm('Accepter le nouveau mot de passe de '+x.n+' ?'))return;$('mdp').value='';changer('POST',{n:x.n,mdp})}),bouton('Supprimer',()=>{if(confirm('Supprimer '+x.n+' ?'))changer('DELETE',{n:x.n})})])]}));
   table('journal',colonnes,lignesAppels());
   const max=Math.max(1,...u.map(x=>x.env+x.recu));
   table('conso',['Utilisateur','Débit d’appel actuel','Envoyé','Reçu','Part'],[...u].sort((a,b)=>b.env+b.recu-a.env-a.recu).map(x=>{const m=el('meter');m.max=max;m.value=x.env+x.recu;return[x.n,x.kbps+' kbit/s',taille(x.env),taille(x.recu),m]}));
@@ -46,7 +52,7 @@ const dessin=(id,h,elements)=>{const s=svg('svg',{viewBox:'0 0 800 '+h,width:'10
 function barres(id,lignes,fmt){
   const max=Math.max(1,...lignes.map(l=>l[1]+(l[2]||0))),e=[];
   lignes.forEach(([nom,a,b=0],i)=>{const y=10+i*30,w=v=>v/max*450;
-    e.push(svg('text',{x:8,y:y+15,'font-size':13},nom),svg('rect',{x:230,y,width:w(a),height:20,fill:'#0b2f7a'}),svg('rect',{x:230+w(a),y,width:w(b),height:20,fill:'#ffc814'}),svg('text',{x:238+w(a)+w(b),y:y+15,'font-size':12},fmt(a+b)))});
+    e.push(svg('text',{x:8,y:y+15,'font-size':13},nom),svg('rect',{x:230,y,width:w(a),height:20,fill:'#00d4ff'}),svg('rect',{x:230+w(a),y,width:w(b),height:20,fill:'#ffc814'}),svg('text',{x:238+w(a)+w(b),y:y+15,'font-size':12},fmt(a+b)))});
   dessin(id,lignes.length*30+20,e);
 }
 const debits=[];
@@ -67,14 +73,15 @@ function circulation(){
   for(const l of liens){const a=y(de,l.de),b=y(vers,l.vers),appel=!!l.id;
     const p=svg('path',{class:'f',stroke:appel?'#1550c4':'#e0a800',d:appel?`M200 ${a} C400 ${a-35} 400 ${b-35} 600 ${b}`:`M200 ${a} L400 ${h/2} L600 ${b}`});
     if(appel){p.style.cursor='pointer';p.onclick=()=>couper(l.id)}e.push(p)}
-  for(const [liste,x] of [[de,20],[vers,600]])for(const n of liste)e.push(svg('rect',{x,y:y(liste,n)-17,width:180,height:34,rx:8,fill:'#ffc814'}),svg('text',{x:x+90,y:y(liste,n)+5,'text-anchor':'middle','font-size':12},qui(n)));
+  for(const [liste,x] of [[de,20],[vers,600]])for(const n of liste)e.push(svg('rect',{x,y:y(liste,n)-17,width:180,height:34,rx:8,fill:'#ffc814'}),svg('text',{style:'fill:#061c4d',x:x+90,y:y(liste,n)+5,'text-anchor':'middle','font-size':12},qui(n)));
   if(!liens.length)e.push(svg('text',{x:400,y:25,'text-anchor':'middle'},'Aucune circulation pour le moment'));
   dessin('g-flux',h,e);
+  table('anciennes',['Date','De','Vers','Type','Taille'],etat.historique.map(x=>[quand(x.t),qui(x.de),qui(x.vers),x.type,taille(x.octets)]));
   table('flux-liste',['Appel de','Vers','Action'],etat.actifs.map(a=>[qui(a.de),[...a.membres,...a.invites].filter(v=>v!==a.de).map(qui).join(', '),bouton('Annuler l’appel',()=>couper(a.id))]));
 }
 function situer(){
   if($('positions').hidden||!window.L)return;
-  if(!carte){carte=L.map('carte').setView([-4.32,15.31],11);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(carte);reperes=L.layerGroup().addTo(carte)}
+  if(!carte){carte=L.map('carte').setView([-4.32,15.31],11);L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Tiles © Esri'}).addTo(carte);reperes=L.layerGroup().addTo(carte)}
   reperes.clearLayers();const points=[];
   for(const x of etat.users){const p=x.position;if(!p)continue;points.push([p.lat,p.lon]);
     L.circle([p.lat,p.lon],{radius:p.precision,color:'#0b2f7a'}).addTo(reperes);
@@ -86,6 +93,9 @@ function voir(id){for(const s of document.querySelectorAll('section'))s.hidden=s
 for(const [id,t] of [['bord','Tableau de bord'],['utilisateurs','Utilisateurs'],['appels','Appels'],['bande','Bande passante'],['graphes','Graphiques'],['flux','Circulation'],['positions','Carte']]){const b=bouton(t,()=>voir(id));b.dataset.v=id;$('nav').append(b)}
 $('ouvrir').onclick=async()=>{cle=$('admin').value;$('info').textContent='';await charger();$('porte').hidden=true;$('nav').hidden=false;voir('bord');setInterval(charger,5000)};
 $('creer').onclick=async()=>{await changer('POST',{n:$('n').value.trim(),nom:$('nom').value,mdp:$('mdp').value,nouveau:true});$('nom').value='';$('mdp').value=''};
+const oeil=id=>{$(id).type=$(id).type==='password'?'text':'password'};
+$('effacer-flux').onclick=async()=>{if(confirm('Supprimer toutes les anciennes circulations ?')){await api('/api/flux/effacer','POST');charger()}};
+$('changer-admin').onclick=async()=>{const mdp=$('nadmin').value;if(!confirm('Accepter le nouveau mot de passe administrateur ?'))return;await api('/api/admin','POST',{mdp});cle=mdp;$('nadmin').value='';$('info').textContent='Mot de passe administrateur modifié.'};
 $('filtre').oninput=()=>table('journal',colonnes,lignesAppels());
 $('csv').onclick=()=>{const texte=[colonnes,...lignesAppels()].map(l=>l.map(c=>'"'+String(c).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"').join(';')).join('\r\n');
   const a=el('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+texte],{type:'text/csv'}));a.download='appels-coodefi.csv';a.click()};
