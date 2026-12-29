@@ -16,6 +16,19 @@ function compter(u, env, recu) {
 // Derrière Caddy (local), l'adresse réelle du visiteur est dans X-Forwarded-For
 const adresse = req => { const a = req.socket.remoteAddress; return /^(::1|(::ffff:)?127\.)/.test(a) ? String(req.headers['x-forwarded-for'] || a).split(',').pop().trim() : a; };
 const ice = process.env.TURN_URL ? [{ urls: process.env.TURN_URL, username: process.env.TURN_USER, credential: process.env.TURN_PASS }] : [];
+const DOSSIER = path.dirname(FICHIER), recs = new Map();
+const media = f => path.join(DOSSIER, 'enregistrements', path.basename(f));
+fs.mkdirSync(path.join(DOSSIER, 'enregistrements'), { recursive: true });
+function archiver(de, vers, texte, f) {
+  if (!db.enreg) return;
+  let fichier, nom;
+  if (f) {
+    nom = f.nom; fichier = crypto.randomUUID() + (path.extname(f.nom).replace(/[^.\w]/g, '').slice(0, 8) || '.bin');
+    fs.writeFile(media(fichier), Buffer.from(f.url.slice(f.url.indexOf('base64,') + 7), 'base64'), e => e && console.error(e.message));
+  }
+  (db.archive ||= []).push({ de, vers, texte, fichier, nom, t: Date.now() });
+  db.archive = db.archive.slice(-5000);
+}
 const enLigne = new Map(), attente = new Map(), salles = new Map(), echecs = new Map();
 
 // 10 échecs par adresse : blocage de 5 minutes
@@ -66,10 +79,16 @@ function traiter(u, m) {
       ? { nom: String(m.fichier.nom).slice(0, 200), url: m.fichier.url } : undefined;
     if (!texte && !f) return;
     const taille = f ? f.url.length : texte.length;
-    if (m.t === 'msg') { if (db.users[m.to]) noter(u, m.to, f ? 'fichier' : 'message', taille), livrer(m.to, { t: 'msg', de: u, texte, fichier: f, id: String(m.id || '').slice(0, 40) }); return; }
+    if (m.t === 'msg') { if (db.users[m.to]) archiver(u, m.to, texte, f), noter(u, m.to, f ? 'fichier' : 'message', taille), livrer(m.to, { t: 'msg', de: u, texte, fichier: f, id: String(m.id || '').slice(0, 40) }); return; }
     if (!db.users[u].diffusion) return envoyer(u, { t: 'info', texte: 'Diffusion non autorisée.' });
+    archiver(u, 'tous', texte, f);
     for (const v of Object.keys(db.users)) if (v !== u) noter(u, v, 'diffusion', taille), livrer(v, { t: 'msg', de: u, texte, fichier: f, diffusion: true });
     envoyer(u, { t: 'info', texte: 'Message envoyé à tout le monde.' });
+  } else if (m.t === 'rec') {
+    if (db.enreg && recs.get(m.salle) === u && typeof m.data === 'string') {
+      const f = media(m.salle + '.webm');
+      if (!fs.existsSync(f) || fs.statSync(f).size < 3e8) fs.appendFileSync(f, Buffer.from(m.data, 'base64'));
+    }
   } else if (m.t === 'lu') {
     if (Object.hasOwn(db.users, m.to) && Array.isArray(m.ids)) livrer(m.to, { t: 'lu', de: u, ids: m.ids.slice(0, 200).map(String) });
   } else if (m.t === 'inviter') {
@@ -81,6 +100,7 @@ function traiter(u, m) {
     const id = crypto.randomUUID();
     const s = { membres: new Set([u]), invites: new Set(cibles), log };
     s.minuteur = setTimeout(() => { for (const v of s.invites) envoyer(v, { t: 'fin', salle: id }); s.invites.clear(); if (s.membres.size < 2) cloturer(id); }, 40000);
+    if (db.enreg) { log.fichier = id + '.webm'; recs.set(id, u); }
     salles.set(id, s); sauver();
     envoyer(u, { t: 'salle', salle: id });
     for (const v of cibles) envoyer(v, { t: 'appel', salle: id, de: u, video: !!m.video });
@@ -124,7 +144,7 @@ async function api(req, res) {
     users: Object.entries(db.users).map(([n, x]) => ({ n, nom: x.nom || '', diffusion: x.diffusion, ligne: enLigne.has(n), position: db.positions[n],
       env: 0, recu: 0, ...db.conso[jour()]?.[n], kbps: Date.now() - (debits.get(n)?.t || 0) < 12000 ? debits.get(n).kbps : 0 })),
     actifs: [...salles].map(([id, s]) => ({ id, de: s.log.de, membres: [...s.membres], invites: [...s.invites], video: s.log.video, debut: s.log.debut })),
-    flux: flux.filter(x => Date.now() - x.t < 60000), historique: (db.historique || []).slice(-200).reverse(), appels: db.appels.slice(-1000).reverse() });
+    flux: flux.filter(x => Date.now() - x.t < 60000), historique: (db.historique || []).slice(-200).reverse(), enreg: !!db.enreg, archive: (db.archive || []).slice(-200).reverse(), appels: db.appels.slice(-1000).reverse() });
   if (req.method === 'POST' && req.url.startsWith('/api/couper/')) {
     const id = req.url.slice(12);
     if (salles.has(id)) cloturer(id);
@@ -137,6 +157,20 @@ async function api(req, res) {
     let mdp; try { mdp = String(JSON.parse(c).mdp || ''); } catch { return rep(400, { erreur: 'Données invalides' }); }
     if (mdp.length < 8) return rep(400, { erreur: 'Mot de passe admin : 8 caractères minimum.' });
     ADMIN = mdp; process.emit('coodefi-admin', mdp); return rep(200, { ok: true });
+  }
+  if (req.method === 'GET' && req.url.startsWith('/api/media/')) {
+    const f = media(req.url.slice(11));
+    return fs.existsSync(f) && fs.statSync(f).isFile() ? rep(200, fs.readFileSync(f), 'application/octet-stream') : rep(404, { erreur: 'Fichier absent.' });
+  }
+  if (req.method === 'POST' && (req.url === '/api/enreg' || req.url === '/api/effacer')) {
+    let c = '';
+    for await (const x of req) { c += x; if (c.length > 1000) return req.destroy(); }
+    let d; try { d = JSON.parse(c); } catch { return rep(400, { erreur: 'Données invalides' }); }
+    const oter = f => f && fs.rmSync(media(f), { force: true });
+    if (req.url === '/api/enreg') { db.enreg = !!d.actif; for (const u of enLigne.keys()) envoyer(u, { t: 'enreg', actif: db.enreg }); }
+    else if (d.messages) { (db.archive || []).forEach(a => oter(a.fichier)); db.archive = []; }
+    else for (const a of db.appels) if (a.fichier === d.f) { oter(a.fichier); delete a.fichier; }
+    sauver(); return rep(200, { ok: true });
   }
   if (req.url !== '/api/users' || !['POST', 'DELETE'].includes(req.method)) return rep(404, { erreur: 'Introuvable' });
   let corps = '';
@@ -173,7 +207,7 @@ const wss = new WebSocketServer({ server: serveur, maxPayload: 36e6 }).on('conne
       if (bloque(ip) || m.t !== 'login' || !x || !egal(hacher(String(m.pass), x.sel), x.hash)) { echec(ip); return ws.close(4003); }
       u = m.user; clearTimeout(delai);
       enLigne.get(u)?.close(4002); quitter(u); enLigne.set(u, ws);
-      envoyer(u, { t: 'ok', diffusion: x.diffusion, ice }); annuaire();
+      envoyer(u, { t: 'ok', diffusion: x.diffusion, ice, enreg: !!db.enreg }); annuaire();
       for (const msg of attente.get(u) || []) envoyer(u, msg);
       attente.delete(u);
     } catch (e) { console.error(e.message); }

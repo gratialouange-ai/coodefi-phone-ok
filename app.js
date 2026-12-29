@@ -43,13 +43,15 @@ async function connecter() {
 
 async function recevoir(m) {
   if (m.t === 'ok') {
+    signaler(m.enreg);
     ice = m.ice || [];
     $('connexion').hidden = true; $('appli').hidden = false;
     $('etat').textContent = 'En ligne : ' + compte.user;
     $('diffuser').hidden = !m.diffusion;
     window.bureau.save($('souvenir').checked ? compte : null);
     localiser();
-  } else if (m.t === 'droits') $('diffuser').hidden = !m.diffusion;
+  } else if (m.t === 'enreg') signaler(m.actif);
+  else if (m.t === 'droits') $('diffuser').hidden = !m.diffusion;
   else if (m.t === 'annuaire') { annuaire = m.liste; liste(); }
   else if (m.t === 'info') alert(m.texte);
   else if (m.t === 'lu') { for (const x of fils.get(m.de) || []) if (m.ids.includes(x.id)) x.lu = true; if (m.de === actif) dessiner(); }
@@ -107,7 +109,7 @@ function pair(n) {
   tuile.dataset.n = n;
   flux.getTracks().forEach(t => pc.addTrack(t, flux));
   if (partage) { const s = pc.getSenders().find(x => x.track?.kind === 'video'); if (s) s.replaceTrack(partage); else pc.addTrack(partage, flux); }
-  pc.ontrack = e => { sonner(null); v.srcObject = e.streams[0]; $('phase').textContent = 'En communication'; };
+  pc.ontrack = e => { sonner(null); v.srcObject = e.streams[0]; setTimeout(enregistrer, 500); $('phase').textContent = 'En communication'; };
   pc.onicecandidate = e => e.candidate && dire({ t: 'signal', salle, to: n, data: { ice: e.candidate } });
   pc.addEventListener('connectionstatechange', () => {
     if (pc.connectionState !== 'connected') return;
@@ -133,7 +135,7 @@ function signal(n, d) {
 }
 async function appeler(cibles, video) {
   if (appel || !cibles.length) return;
-  appel = { video }; montrer(cibles.map(nomDe).join(', '), 'Appel en cours…');
+  appel = { video, initiateur: true }; montrer(cibles.map(nomDe).join(', '), 'Appel en cours…');
   try { if (await capter()) { sonner('retour'); dire({ t: 'inviter', to: cibles, video }); } }
   catch { finir(); alert(video ? 'Micro ou caméra inaccessible.' : 'Micro inaccessible.'); }
 }
@@ -190,6 +192,7 @@ $('chat-envoyer').onclick = () => {
 };
 $('chat-texte').onkeydown = e => { if (e.key === 'Enter') $('chat-envoyer').click(); };
 function finir() {
+  arreterEnreg();
   partage?.stop(); partage = null; maMain = false; $('chat').hidden = true; $('chat-fil').replaceChildren();
   $('partager').textContent = '🖥 Partager'; $('main-levee').textContent = '✋ Lever la main'; $('voir-chat').textContent = '💬 Message';
   sonner(null); appel = null;
@@ -380,6 +383,50 @@ traduire(localStorage.getItem('langue') === 'en' ? 'en' : 'fr');
 let grand = false;
 $('ecran-plein').onclick = () => { grand = !grand; window.bureau.plein(grand); if (!navigator.userAgent.includes('Electron')) grand ? document.documentElement.requestFullscreen?.() : document.exitFullscreen?.().catch(() => {}); };
 $('chat-fermer').onclick = () => { $('chat').hidden = true; };
+
+/* Enregistrement (annoncé à l'écran) : le poste de l'appelant envoie le mélange au serveur */
+let enreg = false, bande;
+function signaler(oui) { enreg = !!oui; document.querySelectorAll('.avis').forEach(e => { e.hidden = !enreg; }); if (!enreg) arreterEnreg(); }
+function enregistrer() {
+  if (!enreg || !appel?.initiateur || !appel.salle || !flux) return;
+  if (bande) return bande.brancher();
+  const salle = appel.salle, ctx = new AudioContext(), sortie = ctx.createMediaStreamDestination(), vus = new Set();
+  const brancher = () => [flux, ...[...$('distants').querySelectorAll('video')].map(v => v.srcObject)].forEach(f => {
+    if (f && !vus.has(f.id) && f.getAudioTracks().length) { vus.add(f.id); ctx.createMediaStreamSource(f).connect(sortie); }
+  });
+  brancher();
+  const pistes = [...sortie.stream.getAudioTracks()];
+  let dessin;
+  if (appel.video) {
+    const c = document.createElement('canvas'), g = c.getContext('2d');
+    c.width = 640; c.height = 360;
+    dessin = setInterval(() => {
+      const vs = [...$('distants').querySelectorAll('video'), $('local')], col = Math.ceil(Math.sqrt(vs.length)), w = c.width / col, h = c.height / Math.ceil(vs.length / col);
+      g.fillRect(0, 0, c.width, c.height);
+      vs.forEach((v, i) => { if (v.videoWidth) g.drawImage(v, (i % col) * w, Math.floor(i / col) * h, w, h); });
+    }, 100);
+    pistes.push(...c.captureStream(10).getVideoTracks());
+  }
+  const r = new MediaRecorder(new MediaStream(pistes), { audioBitsPerSecond: 24000, videoBitsPerSecond: 200000 });
+  let file = Promise.resolve();
+  r.ondataavailable = e => {
+    file = file.then(() => new Promise(ok => {
+      const l = new FileReader();
+      l.onload = () => { dire({ t: 'rec', salle, data: l.result.slice(l.result.indexOf(',', l.result.indexOf('base64')) + 1) }); ok(); };
+      l.readAsDataURL(e.data);
+    }));
+  };
+  r.onstop = () => { clearInterval(dessin); ctx.close(); };
+  r.start(5000); bande = { r, brancher };
+}
+function arreterEnreg() { if (bande) { bande.r.stop(); bande = null; } }
+
+/* Lancer le serveur depuis le téléphone */
+$('s-go').onclick = async () => {
+  const r = await window.bureau.admin({ mdp: $('s-pass').value.trim(), serveur: '' });
+  $('s-pass').value = '';
+  alert(r.erreur || 'Serveur en marche sur ce PC.');
+};
 
 /* Boutons */
 async function administrer() {
