@@ -93,6 +93,7 @@ input,button{transition:transform .12s,box-shadow .2s,filter .2s}button:hover{fi
 #appel #qui{left:0;right:0;text-align:center;font-size:clamp(1.9rem,8vw,3rem);font-weight:800;color:#ffc814;letter-spacing:2px;font-family:Georgia,serif}#appel #phase{left:0;right:0;text-align:center;top:4.2rem}
 #distants.audio{background:url(logo.png) center/min(45vw,200px) no-repeat}#distants.audio .tuile{background:none;border:0}.audio .tuile:not(.img) video{position:absolute;opacity:0;width:1px!important;height:1px!important}
 textarea{width:100%;border-radius:.6rem;padding:.5rem}#mes-sugg div,#toutes div{background:#ffffff1a;border-radius:.6rem;padding:.4rem;margin-top:.3rem;font-size:.85rem}
+#liste-groupe,#liste-gerer{width:100%;max-width:420px;display:flex;flex-direction:column;gap:.4rem}
 </style></head><body>
 <section id="connexion">
   <img class="logo" src="logo.png" alt="Logo Coopec-COODEFI"><div class="marque">COODEFI <b>PHONE</b></div><p class="slogan" id="slogan"></p>
@@ -137,6 +138,7 @@ textarea{width:100%;border-radius:.6rem;padding:.5rem}#mes-sugg div,#toutes div{
 <div class="couvre" id="choix" hidden><h2>Qui participe ?</h2><p>5 correspondants au maximum</p><div id="liste-choix"></div>
   <div class="barre"><button class="or" id="lancer-audio">Lancer en audio</button><button class="or" id="lancer-video">Lancer en vidéo</button><button id="annuler-choix">Annuler</button></div></div>
 <div class="couvre" id="gerer" hidden><h2>Participants</h2><div id="liste-gerer"></div><button id="gerer-fin">Fermer</button></div>
+<div class="couvre" id="groupe" hidden><h2>Groupe</h2><div id="liste-groupe"></div><button id="groupe-fin">Fermer</button></div>
 <div class="couvre" id="photo" hidden><video id="viseur" autoplay playsinline muted></video><div class="barre"><button class="or" id="capturer">Capturer et envoyer</button><button id="fermer-photo">Annuler</button></div></div>
 <div id="appel" hidden><p class="avis" id="avis-appel" hidden>🔴 Appel enregistré</p><div id="chat" hidden><button id="chat-fermer">✕ Fermer les messages</button><div id="chat-fil"></div><div class="saisie"><input id="chat-texte" placeholder="Message à la réunion"><button class="or" id="chat-envoyer">➤</button></div></div>
   <h2 id="qui"></h2><p id="phase"></p><div id="distants"></div><video id="local" autoplay playsinline muted></video>

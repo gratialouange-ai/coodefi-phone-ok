@@ -10,7 +10,8 @@ const lien = x => {
   return !x || /^wss?:\/\//.test(x) ? x : 'wss://' + x;
 };
 let recherche = false, dernier = '', essai = 0;
-const nomDe = n => annuaire.find(c => c.n === n)?.nom || n;
+let groupes = [], jeton = '';
+const nomDe = n => groupes.find(g => g.id === n)?.nom || annuaire.find(c => c.n === n)?.nom || n;
 async function connecter() {
   clearTimeout(relance);
   if (recherche || (ws && ws.readyState < 2)) return;
@@ -48,7 +49,7 @@ async function connecter() {
 
 async function recevoir(m) {
   if (m.t === 'ok') {
-    signaler(m.enreg);
+    signaler(m.enreg); jeton = m.jeton;
     ice = m.ice || [];
     $('connexion').hidden = true; $('appli').hidden = false;
     $('etat').textContent = 'En ligne : ' + compte.user;
@@ -56,7 +57,7 @@ async function recevoir(m) {
     window.bureau.save($('souvenir').checked ? compte : null);
     localiser();
   } else if (m.t === 'suppr' || m.t === 'modif') {
-    const liste = fils.get(m.de) || [], x = liste.find(y => !y.moi && y.id === m.id);
+    const liste = fils.get(m.groupe || m.de) || [], x = liste.find(y => !y.moi && y.id === m.id && (!m.groupe || y.de === m.de));
     if (x) { if (m.t === 'suppr') liste.splice(liste.indexOf(x), 1); else x.texte = m.texte + ' (modifié)'; dessiner(); badge(); }
   } else if (m.t === 'boite') {
     $('toutes').replaceChildren(...m.liste.map(x => {
@@ -66,6 +67,7 @@ async function recevoir(m) {
       d.append(b); return d;
     }));
   }
+  else if (m.t === 'groupes') { groupes = m.liste; liste(); if (!$('groupe').hidden) $('groupe').hidden = true; }
   else if (m.t === 'enreg') signaler(m.actif);
   else if (m.t === 'droits' && ($('voir-boite').hidden = !m.boite, false)) {}
   else if (m.t === 'droits') $('diffuser').hidden = !m.diffusion;
@@ -73,7 +75,7 @@ async function recevoir(m) {
   else if (m.t === 'info') alert(m.texte);
   else if (m.t === 'lu') { for (const x of fils.get(m.de) || []) if (m.ids.includes(x.id)) x.lu = true; if (m.de === actif) dessiner(); }
   else if (m.t === 'msg') {
-    ajouter(m.de, { texte: (m.diffusion ? '📢 ' : '') + (m.texte || ''), fichier: m.fichier, id: m.id });
+    ajouter(m.groupe || m.de, { de: m.de, texte: (m.diffusion ? '📢 ' : '') + (m.texte || ''), fichier: m.fichier, id: m.id });
     bip();
     if (m.diffusion) window.bureau.ring(true), setTimeout(() => appel?.entrant || window.bureau.ring(false), 2000);
   } else if (m.t === 'appel') {
@@ -235,6 +237,13 @@ function liste() {
     b.className = (c.n === actif ? 'actif' : '') + (neufs.has(c.n) ? ' neuf' : '');
     b.onclick = () => { ouvrir(c.n); onglet('messages'); }; return b;
   }));
+  const creer = document.createElement('button');
+  creer.textContent = '➕ Nouveau groupe'; creer.className = 'or'; creer.onclick = () => ficheGroupe();
+  $('contacts').prepend(creer, ...groupes.map(g => {
+    const b = document.createElement('button');
+    b.textContent = '👥 ' + g.nom; b.className = (g.id === actif ? 'actif' : '') + (neufs.has(g.id) ? ' neuf' : '');
+    b.onclick = () => { ouvrir(g.id); onglet('messages'); }; return b;
+  }));
 }
 function dessiner() {
   $('fil').replaceChildren(...(fils.get(actif) || []).map(m => {
@@ -244,12 +253,18 @@ function dessiner() {
     const gps = (m.texte || '').match(/📍 (https:\/\/www\.openstreetmap\.org\/\S+)$/);
     if (gps) { const a = document.createElement('a'); a.href = gps[1]; a.target = '_blank'; a.textContent = '📍 Voir la position'; d.append(a); }
     else d.textContent = m.texte || '';
-    if (f) {
+    if (f && f.url.startsWith('/depot/')) {
+      const url = ws.url.replace(/^ws/, 'http').replace(/\/$/, '') + f.url;
+      const genre = /\.(mp4|webm|mov)$/.test(f.url) ? 'video' : /\.(jpe?g|png)$/.test(f.url) ? 'img' : /\.mp3$/.test(f.url) ? 'audio' : '';
+      if (genre) { const x = document.createElement(genre); x.src = url; x.controls = true; x.preload = 'metadata'; d.append(x); }
+      const l = document.createElement('a'); l.href = url + '?dl=' + encodeURIComponent(f.nom); l.target = '_blank'; l.textContent = '📄 ' + f.nom; d.append(l);
+    } else if (f) {
       if (f.url.startsWith('data:audio/')) { const a = new Audio(f.url); a.controls = true; d.append(a); }
       if (f.url.startsWith('data:image/')) { const i = new Image(); i.src = f.url; d.append(i); }
       if (f.url.startsWith('data:video/')) { const v = document.createElement('video'); v.src = f.url; v.controls = true; d.append(v); }
       const l = document.createElement('a'); l.href = f.url; l.download = f.nom; l.textContent = '📄 ' + f.nom; d.append(l);
     }
+    if (!m.moi && m.de && actif.startsWith('g:')) { const q = document.createElement('small'); q.textContent = nomDe(m.de); q.style.cssText = `display:block;font-weight:700;color:${couleur(m.de)}`; d.prepend(q); }
     const h = document.createElement('span'); h.className = 'heure'; h.textContent = m.h + (m.moi ? (m.lu ? ' ✓✓' : ' ✓') : ''); d.append(h);
     return d;
   }));
@@ -269,7 +284,8 @@ function envoyer(contenu) {
   ajouter(actif, { moi: true, id, ...contenu }); return true;
 }
 function joindre(blob, nom) {
-  if (blob.size > 25e6) return alert('Fichier trop grand : 25 Mo au maximum.');
+  if (blob.size > 2e6 && blob.size <= 5e8) return deposer(blob, nom);
+  if (blob.size > 5e8) return alert('Fichier trop grand : 500 Mo au maximum.');
   const r = new FileReader(), cible = actif;
   r.onload = () => { if (cible === actif) envoyer({ fichier: { nom, url: r.result } }); else alert('Envoi annulé : conversation changée.'); };
   r.readAsDataURL(blob);
@@ -542,8 +558,52 @@ async function administrer() {
 }
 for (const id of ['user', 'pass']) $(id).oninput = () => { $('erreur').textContent = ''; };
 $('entrer').onclick = () => { if ($('user').value.trim().toLowerCase() === 'admin') return administrer(); if (!ws || ws.readyState > 1) connecter(); };
+// Envoi d'un gros fichier avec sa progression
+function deposer(blob, nom) {
+  const cible = actif, x = new XMLHttpRequest();
+  if (!cible || ws?.readyState !== 1) return alert('Choisissez un correspondant et vérifiez la connexion.');
+  x.open('POST', ws.url.replace(/^ws/, 'http').replace(/\/$/, '') + '/depot?nom=' + encodeURIComponent(nom));
+  x.setRequestHeader('X-Jeton', jeton);
+  x.upload.onprogress = e => { $('chrono').hidden = false; $('chrono').textContent = `⬆ ${nom} : ${Math.round(e.loaded / e.total * 100)} %`; };
+  x.onloadend = () => {
+    $('chrono').hidden = true;
+    if (x.status !== 200) return alert('Envoi du fichier échoué.');
+    const id = Date.now() + '-' + Math.random().toString(36).slice(2, 7), fichier = { nom, url: x.responseText };
+    if (dire({ t: 'msg', to: cible, id, fichier })) ajouter(cible, { moi: true, id, fichier });
+  };
+  x.send(blob);
+}
+
+/* Groupes : création et gestion par les administrateurs */
+function ficheGroupe(g) {
+  const bouton = (texte, f) => { const b = document.createElement('button'); b.textContent = texte; b.onclick = f; return b; };
+  const agir = (action, qui) => dire({ t: 'groupe', action, id: g.id, qui });
+  const autres = annuaire.filter(c => c.n !== compte.user), admin = g?.admins.includes(compte.user);
+  const lignes = [];
+  if (!g) {
+    const nom = document.createElement('input'); nom.placeholder = 'Nom du groupe';
+    lignes.push(nom, ...autres.map(c => { const l = document.createElement('label'), x = document.createElement('input'); x.type = 'checkbox'; x.value = c.n; l.append(x, ' ' + nomDe(c.n)); return l; }),
+      bouton('✔ Créer le groupe', () => {
+        if (!nom.value.trim()) return nom.focus();
+        dire({ t: 'groupe', action: 'creer', nom: nom.value, membres: [...$('liste-groupe').querySelectorAll(':checked')].map(x => x.value) });
+        $('groupe').hidden = true;
+      }));
+  } else {
+    for (const n of g.membres) {
+      const d = document.createElement('div'); d.textContent = nomDe(n) + (g.admins.includes(n) ? ' ⭐ admin ' : ' ');
+      if (admin && n !== compte.user) d.append(bouton(g.admins.includes(n) ? 'Retirer admin' : 'Nommer admin', () => agir('admin', n)), bouton('➖ Retirer', () => agir('retirer', n)));
+      lignes.push(d);
+    }
+    if (admin) lignes.push(...autres.filter(c => !g.membres.includes(c.n)).map(c => bouton('➕ ' + nomDe(c.n), () => agir('ajouter', c.n))));
+    lignes.push(bouton('🚪 Quitter le groupe', () => { if (confirm('Quitter ce groupe ?')) agir('quitter'); }));
+  }
+  $('liste-groupe').replaceChildren(...lignes); $('groupe').hidden = false;
+}
+$('entete').onclick = () => { const g = groupes.find(x => x.id === actif); if (g) ficheGroupe(g); };
+$('groupe-fin').onclick = () => { $('groupe').hidden = true; };
+
 const saisis = () => $('numero').value.split(',').map(x => x.trim()).filter(Boolean);
-const cibles = () => saisis().length ? saisis() : actif ? [actif] : [];
+const cibles = () => saisis().length ? saisis() : groupes.find(g => g.id === actif)?.membres.filter(n => n !== compte.user) || (actif ? [actif] : []);
 $('audio').onclick = () => appeler(cibles(), false);
 $('video').onclick = () => appeler(cibles(), true);
 function onglet(nom) {

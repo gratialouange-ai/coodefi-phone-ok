@@ -24,10 +24,76 @@ function archiver(de, vers, texte, f) {
   let fichier, nom;
   if (f) {
     nom = f.nom; fichier = crypto.randomUUID() + (path.extname(f.nom).replace(/[^.\w]/g, '').slice(0, 8) || '.bin');
-    fs.writeFile(media(fichier), Buffer.from(f.url.slice(f.url.indexOf('base64,') + 7), 'base64'), e => e && console.error(e.message));
+    const note = e => e && console.error(e.message);
+    if (estDepot(f.url)) fs.copyFile(path.join(DEPOT, path.basename(f.url)), media(fichier), note);
+    else fs.writeFile(media(fichier), Buffer.from(f.url.slice(f.url.indexOf('base64,') + 7), 'base64'), note);
   }
   (db.archive ||= []).push({ de, vers, texte, fichier, nom, t: Date.now() });
   db.archive = db.archive.slice(-5000);
+}
+// Gros fichiers : déposés par HTTP, lien impossible à deviner, effacés après 30 jours
+const DEPOT = path.join(DOSSIER, 'depot'), jetons = new Map();
+fs.mkdirSync(DEPOT, { recursive: true });
+const TYPES = { '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.mp3': 'audio/mpeg', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.pdf': 'application/pdf' };
+const estDepot = x => /^\/depot\/[\w-]+(\.\w{1,8})?$/.test(x);
+setInterval(() => { for (const f of fs.readdirSync(DEPOT)) { const p = path.join(DEPOT, f); if (Date.now() - fs.statSync(p).mtimeMs > 30 * 864e5) fs.rmSync(p, { force: true }); } }, 3600e3);
+function depot(req, res) {
+  const url = new URL(req.url, 'http://x'), cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'X-Jeton, Content-Type', 'Access-Control-Allow-Methods': 'POST', 'X-Content-Type-Options': 'nosniff' };
+  const fin = (code, corps = '') => { res.writeHead(code, cors); res.end(corps); };
+  if (req.method === 'OPTIONS') return fin(204);
+  if (req.method === 'POST' && url.pathname === '/depot') {
+    if (!jetons.has(req.headers['x-jeton'])) return fin(401);
+    if (Number(req.headers['content-length']) > 5e8) return fin(413);
+    const nom = crypto.randomUUID() + path.extname(url.searchParams.get('nom') || '').toLowerCase().replace(/[^.\w]/g, '').slice(0, 9);
+    const p = path.join(DEPOT, nom), sortie = fs.createWriteStream(p);
+    let taille = 0;
+    req.on('data', c => { taille += c.length; if (taille > 5e8) req.destroy(); });
+    req.on('aborted', () => { sortie.destroy(); fs.rmSync(p, { force: true }); });
+    sortie.on('error', () => fin(507));
+    sortie.on('finish', () => fin(200, '/depot/' + nom));
+    return req.pipe(sortie);
+  }
+  const p = path.join(DEPOT, path.basename(url.pathname));
+  if (req.method !== 'GET' || !estDepot(url.pathname) || !fs.existsSync(p)) return fin(404);
+  const taille = fs.statSync(p).size, type = TYPES[path.extname(p)] || 'application/octet-stream', dl = url.searchParams.get('dl');
+  const r = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || '');
+  const debut = r ? Number(r[1]) : 0, bout = r && r[2] ? Math.min(Number(r[2]), taille - 1) : taille - 1;
+  if (debut > bout) return fin(416);
+  res.writeHead(r ? 206 : 200, { ...cors, 'Content-Type': type, 'Content-Length': bout - debut + 1, 'Accept-Ranges': 'bytes',
+    ...(r && { 'Content-Range': `bytes ${debut}-${bout}/${taille}` }), ...(dl !== null && { 'Content-Disposition': "attachment; filename*=UTF-8''" + encodeURIComponent(dl) }) });
+  fs.createReadStream(p, { start: debut, end: bout }).pipe(res);
+}
+/* Groupes de discussion */
+const mesGroupes = u => ({ t: 'groupes', liste: Object.entries(db.groupes ||= {}).filter(([, g]) => g.membres.includes(u)).map(([id, g]) => ({ id, ...g })) });
+function groupe(u, m) {
+  db.groupes ||= {};
+  const existe = v => Object.hasOwn(db.users, v);
+  let g = Object.hasOwn(db.groupes, m.id) ? db.groupes[m.id] : null, touches = [];
+  if (m.action === 'creer') {
+    const nom = String(m.nom || '').trim().slice(0, 40);
+    if (!nom) return;
+    g = db.groupes['g:' + crypto.randomUUID()] = { nom, admins: [u], membres: [...new Set([u, ...[].concat(m.membres).filter(existe)])].slice(0, 60) };
+  } else if (!g || !g.membres.includes(u)) return;
+  else {
+    touches = [...g.membres];
+    const admin = g.admins.includes(u), v = m.qui;
+    if (m.action === 'quitter') g.membres = g.membres.filter(x => x !== u);
+    else if (!admin || !existe(v)) return;
+    else if (m.action === 'ajouter' && !g.membres.includes(v) && g.membres.length < 60) g.membres.push(v);
+    else if (m.action === 'retirer') g.membres = g.membres.filter(x => x !== v);
+    else if (m.action === 'admin' && g.membres.includes(v)) g.admins = g.admins.includes(v) ? g.admins.filter(x => x !== v) : [...g.admins, v];
+    g.admins = g.admins.filter(x => g.membres.includes(x));
+    if (!g.admins.length && g.membres.length) g.admins = [g.membres[0]];
+    if (!g.membres.length) delete db.groupes[m.id];
+  }
+  for (const v of new Set([...touches, ...g.membres])) envoyer(v, mesGroupes(v));
+  sauver();
+}
+function versGroupe(u, id, message) {
+  const g = Object.hasOwn(db.groupes || {}, id) && db.groupes[id];
+  if (!g || !g.membres.includes(u)) return false;
+  for (const v of g.membres) if (v !== u) livrer(v, { ...message, de: u, groupe: id });
+  return true;
 }
 const enLigne = new Map(), attente = new Map(), salles = new Map(), echecs = new Map();
 
@@ -75,9 +141,13 @@ function traiter(u, m) {
       db.positions[u] = { lat: m.lat, lon: m.lon, precision: num(m.precision), date: new Date().toISOString() };
   } else if (m.t === 'msg' || m.t === 'diffuser') {
     const texte = typeof m.texte === 'string' ? m.texte.slice(0, 5000) : undefined;
-    const f = m.fichier && typeof m.fichier.url === 'string' && m.fichier.url.startsWith('data:') && m.fichier.url.length < 35e6
+    const f = m.fichier && typeof m.fichier.url === 'string' && (estDepot(m.fichier.url) || (m.fichier.url.startsWith('data:') && m.fichier.url.length < 35e6))
       ? { nom: String(m.fichier.nom).slice(0, 200), url: m.fichier.url } : undefined;
     if (!texte && !f) return;
+    if (m.t === 'msg' && String(m.to).startsWith('g:')) {
+      if (versGroupe(u, m.to, { t: 'msg', texte, fichier: f, id: String(m.id || '').slice(0, 40) })) archiver(u, db.groupes[m.to].nom, texte, f);
+      return;
+    }
     const taille = f ? f.url.length : texte.length;
     if (m.t === 'msg') { if (db.users[m.to]) archiver(u, m.to, texte, f), noter(u, m.to, f ? 'fichier' : 'message', taille), livrer(m.to, { t: 'msg', de: u, texte, fichier: f, id: String(m.id || '').slice(0, 40) }); return; }
     if (!db.users[u].diffusion) return envoyer(u, { t: 'info', texte: 'Diffusion non autorisée.' });
@@ -90,7 +160,8 @@ function traiter(u, m) {
       if (!fs.existsSync(f) || fs.statSync(f).size < 3e8) fs.appendFileSync(f, Buffer.from(m.data, 'base64'));
     }
   } else if (m.t === 'suppr' || m.t === 'modif') {
-    if (Object.hasOwn(db.users, m.to)) livrer(m.to, { t: m.t, de: u, id: String(m.id), texte: String(m.texte || '').slice(0, 5000) });
+    if (String(m.to).startsWith('g:')) versGroupe(u, m.to, { t: m.t, id: String(m.id), texte: String(m.texte || '').slice(0, 5000) });
+    else if (Object.hasOwn(db.users, m.to)) livrer(m.to, { t: m.t, de: u, id: String(m.id), texte: String(m.texte || '').slice(0, 5000) });
   } else if (m.t === 'ajouter' || m.t === 'retirer') {
     const s = salles.get(m.salle), v = m.to;
     if (!s || s.chef !== u || v === u) return;
@@ -114,6 +185,8 @@ function traiter(u, m) {
       db.boite = db.boite.slice(-2000); sauver();
     }
     if (db.users[u].boite && (m.t === 'boite' || m.action === 'retirer')) envoyer(u, liste());
+  } else if (m.t === 'groupe') {
+    groupe(u, m);
   } else if (m.t === 'lu') {
     if (Object.hasOwn(db.users, m.to) && Array.isArray(m.ids)) livrer(m.to, { t: 'lu', de: u, ids: m.ids.slice(0, 200).map(String) });
   } else if (m.t === 'inviter') {
@@ -148,6 +221,7 @@ function traiter(u, m) {
 
 /* Administration */
 async function api(req, res) {
+  if (req.url.startsWith('/depot')) return depot(req, res);
   const rep = (code, obj, type) => { res.writeHead(code, { 'Content-Type': type || 'application/json; charset=utf-8', 'X-Frame-Options': 'DENY', 'Cache-Control': 'no-store' }); res.end(type ? obj : JSON.stringify(obj)); };
   if (req.method === 'GET' && req.url === '/') return rep(200, fs.readFileSync(path.join(__dirname, 'admin.html')), 'text/html; charset=utf-8');
   if (req.method === 'GET' && req.url === '/telecharger') {
@@ -206,7 +280,7 @@ async function api(req, res) {
   if (n.toLowerCase() === 'admin' || !/^(?!__)[\w.-]{2,30}$/.test(n)) return rep(400, { erreur: 'Nom : 2 à 30 lettres, chiffres, points ou tirets.' });
   const x = Object.hasOwn(db.users, n) ? db.users[n] : null;
   const couper = () => { quitter(n); enLigne.get(n)?.close(4001); };
-  if (req.method === 'DELETE') { couper(); delete db.users[n]; delete db.positions[n]; attente.delete(n); }
+  if (req.method === 'DELETE') { couper(); delete db.users[n]; delete db.positions[n]; for (const g of Object.values(db.groupes || {})) { g.membres = g.membres.filter(x => x !== n); g.admins = g.admins.filter(x => x !== n); } attente.delete(n); }
   else {
     if (d.nouveau && x) return rep(409, { erreur: 'Cet utilisateur existe déjà.' });
     if ((!x || d.mdp) && String(d.mdp || '').length < 6) return rep(400, { erreur: 'Mot de passe : 6 caractères minimum.' });
@@ -234,7 +308,9 @@ const wss = new WebSocketServer({ server: serveur, maxPayload: 36e6 }).on('conne
       if (bloque(ip) || m.t !== 'login' || !x || !egal(hacher(String(m.pass), x.sel), x.hash)) { echec(ip); return ws.close(4003); }
       u = m.user; clearTimeout(delai);
       enLigne.get(u)?.close(4002); quitter(u); enLigne.set(u, ws);
-      envoyer(u, { t: 'ok', boite: !!x.boite, diffusion: x.diffusion, ice, enreg: !!db.enreg }); annuaire();
+      const jeton = crypto.randomUUID(); jetons.set(jeton, u); ws.on('close', () => jetons.delete(jeton));
+      envoyer(u, mesGroupes(u));
+      envoyer(u, { t: 'ok', jeton, boite: !!x.boite, diffusion: x.diffusion, ice, enreg: !!db.enreg }); annuaire();
       for (const msg of attente.get(u) || []) envoyer(u, msg);
       attente.delete(u);
     } catch (e) { console.error(e.message); }
