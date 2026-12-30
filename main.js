@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, safeStorage, Notification, dialog, powerSaveBlocker, session, desktopCapturer } = require('electron');
+const { app, BrowserWindow, ipcMain, safeStorage, Notification, dialog, powerSaveBlocker, session, nativeImage, desktopCapturer } = require('electron');
 const { execFile } = require('child_process');
 const fs = require('fs'), path = require('path'), os = require('os'), dgram = require('dgram');
 let win, quitting = false;
@@ -120,6 +120,7 @@ ipcMain.on('plein', (_, on) => {
   if (on && !win.isMaximized()) { win.maximize(); agrandi = true; }
   else if (!on && agrandi) { win.unmaximize(); agrandi = false; }
 });
+ipcMain.on('badge', (_, url, n) => win.setOverlayIcon(n ? nativeImage.createFromDataURL(url) : null, n + ' non lus'));
 ipcMain.on('quit', () => lancement ? win.minimize() : app.quit());
 ipcMain.handle('save', (_, data) => {
   if (data && safeStorage.isEncryptionAvailable())

@@ -86,13 +86,20 @@ input,button{transition:transform .12s,box-shadow .2s,filter .2s}button:hover{fi
 #distants.audio .tuile{background:linear-gradient(160deg,#2456c9,#0b2f7a);border:1px solid #ffc814;border-radius:1rem}
 .vue label,summary{font-size:.85rem}details{background:#ffffff14;border-radius:.8rem;padding:.6rem}details input,details button{width:100%;margin-top:.4rem}select{padding:.4rem;border-radius:.5rem}#histo p{font-size:.8rem;margin-top:.3rem}
 .avis{font-size:.75rem;color:#ff9b9b;text-align:center;font-weight:700}#avis-appel{position:absolute;top:4.4rem;left:1rem;z-index:3}
+#entete{display:flex;gap:.6rem;align-items:center;background:#1550c4;border-radius:1rem;padding:.35rem .6rem}#entete img{width:2.2rem;height:2.2rem;border-radius:50%;border:2px solid #ffc814}
+#barre-sel{display:flex;gap:.3rem}#barre-sel button{flex:1;font-size:.75rem}.msg.choisi{outline:3px solid #1550c4}
+#onglets button[data-n]::after{content:attr(data-n);background:#e53935;color:#fff;border-radius:1rem;padding:0 .4rem;margin-left:.3rem;font-size:.7rem}
+#appel .barre #repondre,#appel .barre #raccrocher{font-size:1.3rem;padding:1.1rem 2rem;border-radius:3rem}#appel .barre #repondre{background:#16a34a;border-color:#16a34a;color:#fff}#appel .barre #raccrocher{background:#dc2626;border-color:#dc2626;color:#fff}
+#appel #qui{left:0;right:0;text-align:center;font-size:clamp(1.9rem,8vw,3rem);font-weight:800;color:#ffc814;letter-spacing:2px;font-family:Georgia,serif}#appel #phase{left:0;right:0;text-align:center;top:4.2rem}
+#distants.audio{background:url(logo.png) center/min(45vw,200px) no-repeat}#distants.audio .tuile{background:none;border:0}.audio .tuile:not(.img) video{position:absolute;opacity:0;width:1px!important;height:1px!important}
+textarea{width:100%;border-radius:.6rem;padding:.5rem}#mes-sugg div,#toutes div{background:#ffffff1a;border-radius:.6rem;padding:.4rem;margin-top:.3rem;font-size:.85rem}
 </style></head><body>
 <section id="connexion">
   <img class="logo" src="logo.png" alt="Logo Coopec-COODEFI"><div class="marque">COODEFI <b>PHONE</b></div><p class="slogan" id="slogan"></p>
   <input id="user" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="Nom d'utilisateur"><input id="pass" type="password" placeholder="Mot de passe">
   <input id="serveur" hidden placeholder="Serveur (ex. ws://192.168.1.10:3000)">
   <label><input type="checkbox" id="souvenir" checked> Me connecter automatiquement</label>
-  <button class="or" id="entrer">Se connecter</button><p id="erreur" role="alert"></p><button id="autre">Autre réseau ? Saisir l’adresse du serveur</button>
+  <button class="or" id="entrer">Se connecter</button><p id="erreur" role="alert"></p><button id="autre">🌍 Serveur distant : saisir son lien</button>
   <small>Outil professionnel : la position de ce poste et la consommation réseau sont visibles par l'administrateur.</small>
   <div class="credit">Developed by LOUANGE Gratia</div>
 </section>
@@ -109,10 +116,13 @@ input,button{transition:transform .12s,box-shadow .2s,filter .2s}button:hover{fi
     <label>🔔 Volume de la sonnerie <input type="range" id="volume" min="0" max="1" step="0.1"></label><button id="essai">🎵 Tester la sonnerie</button>
     <details><summary>🛰 Serveur distant</summary><input id="d-user" placeholder="Nom d'utilisateur" autocapitalize="off"><input id="d-pass" type="password" placeholder="Mot de passe"><input id="d-serveur" placeholder="Adresse : ws://100.x.y.z:3000"><button class="or" id="d-ok">Enregistrer et connecter</button></details>
     <details><summary>🖥 Serveur sur ce PC</summary><input id="s-pass" type="password" placeholder="Mot de passe administrateur"><button class="or" id="s-go">▶ Lancer le serveur</button></details>
+    <details><summary>💡 Boîte à suggestions (anonyme)</summary><textarea id="sugg" rows="3" maxlength="2000"></textarea><button class="or" id="sugg-go">Envoyer anonymement</button><div id="mes-sugg"></div><button id="voir-boite" hidden>📥 Voir la boîte</button><div id="toutes"></div></details>
     <details><summary>🕘 Historique des appels</summary><div id="histo"></div><button id="vider">🗑 Effacer l'historique</button></details>
     <details><summary>👨‍💻 Développeur</summary><p>KAMBALE LOUANGE GRATIA<br>📞 +243974884993<br>✉️ gratialouange@gmail.com</p></details>
   </div>
-  <div class="vue" id="v-messages" hidden><div id="fil"></div>
+  <div class="vue" id="v-messages" hidden><div id="entete"><img src="logo.png" alt=""><b id="nom-chat">Choisissez un contact</b></div>
+    <div id="barre-sel" hidden><button id="m-modif">✏️ Modifier</button><button id="m-moi">🗑 Supprimer</button><button id="m-tous">🗑 Pour tous</button><button id="m-non">✕</button></div>
+    <div id="fil"></div>
     <button class="or" id="diffuser" hidden>Envoyer à tout le monde</button>
     <div class="panneau" id="menu" hidden><button data-f="galerie">🖼️ Photo / vidéo</button><button data-f="photo">📷 Prendre une photo</button><button data-f="document">📄 Document</button><button data-f="position">📍 Ma position</button><button data-f="dossier">📁 Un dossier</button></div>
     <div class="panneau" id="emojis" hidden></div>
@@ -126,9 +136,10 @@ input,button{transition:transform .12s,box-shadow .2s,filter .2s}button:hover{fi
 </div>
 <div class="couvre" id="choix" hidden><h2>Qui participe ?</h2><p>5 correspondants au maximum</p><div id="liste-choix"></div>
   <div class="barre"><button class="or" id="lancer-audio">Lancer en audio</button><button class="or" id="lancer-video">Lancer en vidéo</button><button id="annuler-choix">Annuler</button></div></div>
+<div class="couvre" id="gerer" hidden><h2>Participants</h2><div id="liste-gerer"></div><button id="gerer-fin">Fermer</button></div>
 <div class="couvre" id="photo" hidden><video id="viseur" autoplay playsinline muted></video><div class="barre"><button class="or" id="capturer">Capturer et envoyer</button><button id="fermer-photo">Annuler</button></div></div>
 <div id="appel" hidden><p class="avis" id="avis-appel" hidden>🔴 Appel enregistré</p><div id="chat" hidden><button id="chat-fermer">✕ Fermer les messages</button><div id="chat-fil"></div><div class="saisie"><input id="chat-texte" placeholder="Message à la réunion"><button class="or" id="chat-envoyer">➤</button></div></div>
   <h2 id="qui"></h2><p id="phase"></p><div id="distants"></div><video id="local" autoplay playsinline muted></video>
-  <div class="barre"><button class="or" id="repondre">Répondre</button><button id="micro">Couper le micro</button><button id="camera">Couper la caméra</button><button id="main-levee">✋ Lever la main</button><button id="partager">🖥 Partager</button><button id="ecran-plein">⛶ Plein écran</button><button id="voir-chat">💬 Message</button><button class="rouge" id="raccrocher">Raccrocher</button></div>
+  <div class="barre"><button class="or" id="repondre">Répondre</button><button id="micro">Couper le micro</button><button id="camera">Couper la caméra</button><button id="b-gerer" hidden>👥 Gérer</button><button id="main-levee">✋ Lever la main</button><button id="partager">🖥 Partager</button><button id="ecran-plein">⛶ Plein écran</button><button id="voir-chat">💬 Message</button><button class="rouge" id="raccrocher">Raccrocher</button></div>
 </div>
 <script src="app.js"></script></body></html>

@@ -15,7 +15,7 @@ svg rect{animation:grandir .8s ease-out}@keyframes grandir{from{opacity:0}}svg p
 <div id="porte"><input id="admin" type="password" placeholder="Mot de passe administrateur"><button onclick="oeil('admin')">👁</button><button class="or" id="ouvrir">Ouvrir</button></div>
 <p id="info" role="status"></p>
 <section id="bord" hidden><div id="tuiles"></div><h3>Appels en cours</h3><table id="actifs"></table></section>
-<section id="utilisateurs" hidden><input id="n" placeholder="Utilisateur (ex. 0001)"><input id="nom" placeholder="Nom complet"><input id="mdp" type="password" placeholder="Mot de passe"><button onclick="oeil('mdp')">👁</button><button class="or" id="creer">Créer</button><table id="users"></table><h3>🔐 Mot de passe administrateur</h3><input id="nadmin" type="password" placeholder="Nouveau (8 caractères min.)"><button onclick="oeil('nadmin')">👁</button><button class="or" id="changer-admin">Accepter la modification</button></section>
+<section id="utilisateurs" hidden><input id="n" placeholder="Utilisateur (ex. 0001)"><input id="nom" placeholder="Nom complet"><input id="mdp" type="password" placeholder="Mot de passe"><button onclick="oeil('mdp')">👁</button><button class="or" id="creer">Créer</button><button class="or" id="modifier">✔ Modifier</button><p>Pour modifier : écrivez le nom d’utilisateur, puis le nouveau nom complet ou mot de passe, et « Modifier ».</p><table id="users"></table><h3>🔐 Mot de passe administrateur</h3><input id="nadmin" type="password" placeholder="Nouveau (8 caractères min.)"><button onclick="oeil('nadmin')">👁</button><button class="or" id="changer-admin">Accepter la modification</button></section>
 <section id="appels" hidden><input id="filtre" placeholder="Rechercher un nom, une date, un statut"><button id="csv">Exporter en CSV</button><table id="journal"></table></section>
 <section id="bande" hidden><p>Consommation d’aujourd’hui (jour UTC)</p><table id="conso"></table></section>
 <section id="graphes" hidden><h3>Consommation par utilisateur aujourd’hui (bleu : envoyé, jaune : reçu)</h3><div id="g-conso"></div><h3>Débit total des appels (depuis l’ouverture)</h3><div id="g-debit"></div><h3>Appels des 7 derniers jours</h3><div id="g-jours"></div><h3>Résultat des appels</h3><div id="g-statut"></div></section>
@@ -42,7 +42,7 @@ function dessiner(){
   $('tuiles').replaceChildren(...[[u.filter(x=>x.ligne).length+' / '+u.length,'utilisateurs en ligne'],[etat.actifs.length,'appels en cours'],[etat.appels.filter(a=>new Date(a.debut).toDateString()===new Date().toDateString()).length,'appels aujourd’hui'],[taille(total),'volume du jour']].map(([v,t])=>el('div',[el('b',String(v)),t])));
   table('actifs',['Début','Appelant','En ligne','Sonne chez','Type',''],etat.actifs.map(a=>[quand(a.debut),a.de,a.membres.join(', '),a.invites.join(', '),a.video?'Vidéo':'Audio',bouton('Couper',async()=>{if(confirm('Couper cet appel ?')){await api('/api/couper/'+a.id,'POST');charger()}})]));
   table('users',['Utilisateur','Nom complet','État','Message à tous','Actions'],u.map(x=>{const c=bouton(x.diffusion?'✔ Autorisé — Retirer':'Autoriser',()=>changer('POST',{n:x.n,diffusion:!x.diffusion}));if(x.diffusion)c.className='or';
-    return[x.n,el('span',[x.nom||'—',bouton('Modifier',()=>{const nom=$('nom').value.trim();if(!nom){$('info').textContent='Tapez le nom dans la case Nom complet en haut, puis recliquez sur Modifier.';$('nom').focus();return}if(!confirm('Accepter la modification du nom de '+x.n+' ?'))return;$('nom').value='';changer('POST',{n:x.n,nom})})]),x.ligne?'✅ En ligne':'❌ Hors ligne',c,el('span',[bouton('Changer le mot de passe',()=>{const mdp=$('mdp').value;if(!mdp){$('info').textContent='Tapez le nouveau mot de passe dans la case Mot de passe en haut, puis recliquez.';$('mdp').focus();return}if(!confirm('Accepter le nouveau mot de passe de '+x.n+' ?'))return;$('mdp').value='';changer('POST',{n:x.n,mdp})}),bouton('Supprimer',()=>{if(confirm('Supprimer '+x.n+' ?'))changer('DELETE',{n:x.n})})])]}));
+    return[x.n,el('span',[x.nom||'—',bouton('Modifier',()=>{const nom=$('nom').value.trim();if(!nom){$('info').textContent='Tapez le nom dans la case Nom complet en haut, puis recliquez sur Modifier.';$('nom').focus();return}if(!confirm('Accepter la modification du nom de '+x.n+' ?'))return;$('nom').value='';changer('POST',{n:x.n,nom})})]),x.ligne?'✅ En ligne':'❌ Hors ligne',c,el('span',[bouton('Changer le mot de passe',()=>{const mdp=$('mdp').value;if(!mdp){$('info').textContent='Tapez le nouveau mot de passe dans la case Mot de passe en haut, puis recliquez.';$('mdp').focus();return}if(!confirm('Accepter le nouveau mot de passe de '+x.n+' ?'))return;$('mdp').value='';changer('POST',{n:x.n,mdp})}),bouton(x.boite?'💡 Boîte : retirer':'💡 Autoriser la boîte',()=>changer('POST',{n:x.n,boite:!x.boite})),bouton('Supprimer',()=>{if(confirm('Supprimer '+x.n+' ?'))changer('DELETE',{n:x.n})})])]}));
   table('journal',colonnes,lignesAppels());
   const max=Math.max(1,...u.map(x=>x.env+x.recu));
   table('conso',['Utilisateur','Débit d’appel actuel','Envoyé','Reçu','Part'],[...u].sort((a,b)=>b.env+b.recu-a.env-a.recu).map(x=>{const m=el('meter');m.max=max;m.value=x.env+x.recu;return[x.n,x.kbps+' kbit/s',taille(x.env),taille(x.recu),m]}));
@@ -93,7 +93,7 @@ function archives(){
 }
 function situer(){
   if($('positions').hidden||!window.L)return;
-  if(!carte){carte=L.map('carte').setView([-4.32,15.31],11);L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Tiles © Esri'}).addTo(carte);reperes=L.layerGroup().addTo(carte)}
+  if(!carte){carte=L.map('carte').setView([-4.32,15.31],11);L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,maxNativeZoom:17,attribution:'Tiles © Esri'}).addTo(carte);L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,maxNativeZoom:17}).addTo(carte);reperes=L.layerGroup().addTo(carte)}
   reperes.clearLayers();const points=[];
   for(const x of etat.users){const p=x.position;if(!p)continue;points.push([p.lat,p.lon]);
     L.circle([p.lat,p.lon],{radius:p.precision,color:'#0b2f7a'}).addTo(reperes);
@@ -110,6 +110,13 @@ $('effacer-flux').onclick=async()=>{if(confirm('Supprimer toutes les anciennes c
 $('changer-admin').onclick=async()=>{const mdp=$('nadmin').value;if(!confirm('Accepter le nouveau mot de passe administrateur ?'))return;await api('/api/admin','POST',{mdp});cle=mdp;$('nadmin').value='';$('info').textContent='Mot de passe administrateur modifié.'};
 $('bascule').onclick=async()=>{await api('/api/enreg','POST',{actif:!etat.enreg});charger()};
 $('vider-msg').onclick=async()=>{if(confirm('Supprimer tous les messages archivés ?')){await api('/api/effacer','POST',{messages:true});charger()}};
+$('modifier').onclick=async()=>{
+  const n=$('n').value.trim(),nom=$('nom').value.trim(),mdp=$('mdp').value;
+  if(!etat.users.some(x=>x.n===n)){$('info').textContent='Utilisateur introuvable : '+n;return}
+  if(!nom&&!mdp){$('info').textContent='Saisissez le nouveau nom complet ou le nouveau mot de passe.';return}
+  if(!confirm('Accepter la modification de '+n+' ?'))return;
+  await changer('POST',{n,...(nom&&{nom}),...(mdp&&{mdp})});if(!$('info').textContent){$('info').textContent='✅ '+n+' modifié.';$('n').value=$('nom').value=$('mdp').value=''}
+};
 $('filtre').oninput=()=>table('journal',colonnes,lignesAppels());
 $('csv').onclick=()=>{const texte=[colonnes,...lignesAppels()].map(l=>l.map(c=>'"'+String(c).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"').join(';')).join('\r\n');
   const a=el('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+texte],{type:'text/csv'}));a.download='appels-coodefi.csv';a.click()};

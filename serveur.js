@@ -89,6 +89,31 @@ function traiter(u, m) {
       const f = media(m.salle + '.webm');
       if (!fs.existsSync(f) || fs.statSync(f).size < 3e8) fs.appendFileSync(f, Buffer.from(m.data, 'base64'));
     }
+  } else if (m.t === 'suppr' || m.t === 'modif') {
+    if (Object.hasOwn(db.users, m.to)) livrer(m.to, { t: m.t, de: u, id: String(m.id), texte: String(m.texte || '').slice(0, 5000) });
+  } else if (m.t === 'ajouter' || m.t === 'retirer') {
+    const s = salles.get(m.salle), v = m.to;
+    if (!s || s.chef !== u || v === u) return;
+    if (m.t === 'ajouter') {
+      if (!enLigne.has(v) || occupe(v) || s.membres.size + s.invites.size >= (s.log.video ? 6 : 60)) return envoyer(u, { t: 'info', texte: 'Ajout impossible : occupé, hors ligne ou réunion pleine.' });
+      s.invites.add(v); s.log.vers.push(v); envoyer(v, { t: 'appel', salle: m.salle, de: u, video: s.log.video });
+    } else if (s.membres.delete(v) || s.invites.delete(v)) {
+      envoyer(v, { t: 'fin', salle: m.salle, info: 'Vous avez été retiré de la réunion.' });
+      for (const w of s.membres) envoyer(w, { t: 'parti', salle: m.salle, de: v });
+    }
+  } else if (m.t === 'sugg' || m.t === 'boite') {
+    // Aucun auteur n'est enregistré : seul l'expéditeur connaît la clé « id » de sa suggestion
+    db.boite ||= [];
+    const liste = () => ({ t: 'boite', liste: db.boite.map(({ n, texte, jour }) => ({ n, texte, jour })).reverse() });
+    if (m.t === 'sugg') {
+      const texte = String(m.texte || '').slice(0, 2000), x = db.boite.find(y => y.cle === m.id);
+      if (m.action === 'envoyer' && texte && !x) db.boite.push({ n: crypto.randomUUID(), cle: String(m.id).slice(0, 60), texte, jour: jour() });
+      else if (m.action === 'modifier' && x && texte) x.texte = texte;
+      else if (m.action === 'supprimer' && x) db.boite.splice(db.boite.indexOf(x), 1);
+      else if (m.action === 'retirer' && db.users[u].boite) db.boite = db.boite.filter(y => y.n !== m.n);
+      db.boite = db.boite.slice(-2000); sauver();
+    }
+    if (db.users[u].boite && (m.t === 'boite' || m.action === 'retirer')) envoyer(u, liste());
   } else if (m.t === 'lu') {
     if (Object.hasOwn(db.users, m.to) && Array.isArray(m.ids)) livrer(m.to, { t: 'lu', de: u, ids: m.ids.slice(0, 200).map(String) });
   } else if (m.t === 'inviter') {
@@ -101,6 +126,7 @@ function traiter(u, m) {
     const s = { membres: new Set([u]), invites: new Set(cibles), log };
     s.minuteur = setTimeout(() => { for (const v of s.invites) envoyer(v, { t: 'fin', salle: id }); s.invites.clear(); if (s.membres.size < 2) cloturer(id); }, 40000);
     if (db.enreg) { log.fichier = id + '.webm'; recs.set(id, u); }
+    s.chef = u;
     salles.set(id, s); sauver();
     envoyer(u, { t: 'salle', salle: id });
     for (const v of cibles) envoyer(v, { t: 'appel', salle: id, de: u, video: !!m.video });
@@ -141,7 +167,7 @@ async function api(req, res) {
   if (!egal(String(req.headers['x-admin'] || ''), encodeURIComponent(ADMIN))) { echec(ip); return rep(401, { erreur: 'Mot de passe administrateur incorrect.' }); }
   if (req.method === 'GET' && req.url === '/api/users') return rep(200, Object.entries(db.users).map(([n, x]) => ({ n, diffusion: x.diffusion, ligne: enLigne.has(n) })));
   if (req.method === 'GET' && req.url === '/api/etat') return rep(200, {
-    users: Object.entries(db.users).map(([n, x]) => ({ n, nom: x.nom || '', diffusion: x.diffusion, ligne: enLigne.has(n), position: db.positions[n],
+    users: Object.entries(db.users).map(([n, x]) => ({ n, nom: x.nom || '', diffusion: x.diffusion, boite: !!x.boite, ligne: enLigne.has(n), position: db.positions[n],
       env: 0, recu: 0, ...db.conso[jour()]?.[n], kbps: Date.now() - (debits.get(n)?.t || 0) < 12000 ? debits.get(n).kbps : 0 })),
     actifs: [...salles].map(([id, s]) => ({ id, de: s.log.de, membres: [...s.membres], invites: [...s.invites], video: s.log.video, debut: s.log.debut })),
     flux: flux.filter(x => Date.now() - x.t < 60000), historique: (db.historique || []).slice(-200).reverse(), enreg: !!db.enreg, archive: (db.archive || []).slice(-200).reverse(), appels: db.appels.slice(-1000).reverse() });
@@ -187,7 +213,8 @@ async function api(req, res) {
     const user = x || (db.users[n] = { diffusion: false });
     if (d.mdp) { user.sel = crypto.randomBytes(16).toString('hex'); user.hash = hacher(String(d.mdp), user.sel); if (x) couper(); }
     if (typeof d.nom === 'string') user.nom = d.nom.trim().slice(0, 60);
-    if (typeof d.diffusion === 'boolean') { user.diffusion = d.diffusion; envoyer(n, { t: 'droits', diffusion: d.diffusion }); }
+    if (typeof d.boite === 'boolean') { user.boite = d.boite; envoyer(n, { t: 'droits', diffusion: user.diffusion, boite: d.boite }); }
+    if (typeof d.diffusion === 'boolean') { user.diffusion = d.diffusion; envoyer(n, { t: 'droits', diffusion: d.diffusion, boite: !!user.boite }); }
   }
   sauver(); annuaire(); rep(200, { ok: true });
 }
@@ -207,7 +234,7 @@ const wss = new WebSocketServer({ server: serveur, maxPayload: 36e6 }).on('conne
       if (bloque(ip) || m.t !== 'login' || !x || !egal(hacher(String(m.pass), x.sel), x.hash)) { echec(ip); return ws.close(4003); }
       u = m.user; clearTimeout(delai);
       enLigne.get(u)?.close(4002); quitter(u); enLigne.set(u, ws);
-      envoyer(u, { t: 'ok', diffusion: x.diffusion, ice, enreg: !!db.enreg }); annuaire();
+      envoyer(u, { t: 'ok', boite: !!x.boite, diffusion: x.diffusion, ice, enreg: !!db.enreg }); annuaire();
       for (const msg of attente.get(u) || []) envoyer(u, msg);
       attente.delete(u);
     } catch (e) { console.error(e.message); }

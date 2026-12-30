@@ -4,6 +4,11 @@ const SLOGAN = '<span class="j">COOPEC COODEFI</span> <span class="b">: la promo
 let ice = [], relance, ws, compte, actif, annuaire = [], appel, flux, sonnerie, enregistreur;
 const dire = o => { if (ws?.readyState !== 1) return false; ws.send(JSON.stringify(o)); return true; };
 
+// Accepte un lien https://, un nom de domaine ou une adresse ws://
+const lien = x => {
+  x = x.trim().replace(/\/(phone)?\/?$/, '').replace(/^http/, 'ws');
+  return !x || /^wss?:\/\//.test(x) ? x : 'wss://' + x;
+};
 let recherche = false, dernier = '', essai = 0;
 const nomDe = n => annuaire.find(c => c.n === n)?.nom || n;
 async function connecter() {
@@ -11,9 +16,9 @@ async function connecter() {
   if (recherche || (ws && ws.readyState < 2)) return;
   recherche = true;
   $('erreur').textContent = 'Recherche du serveur…';
-  const saisie = $('serveur').value.trim() || dernier;
-  const liste = saisie.split(',').map(x => x.trim()).filter(Boolean);
-  const adresse = await window.bureau.trouver() || liste[essai++ % (liste.length || 1)] || '';
+  const tape = $('serveur').value.trim(), saisie = tape || dernier;
+  const liste = saisie.split(',').map(lien).filter(Boolean), choix = liste[essai++ % (liste.length || 1)] || '';
+  const adresse = tape ? choix : await window.bureau.trouver() || choix;
   recherche = false;
   if (!adresse) {
     $('serveur').hidden = false;
@@ -47,16 +52,29 @@ async function recevoir(m) {
     ice = m.ice || [];
     $('connexion').hidden = true; $('appli').hidden = false;
     $('etat').textContent = 'En ligne : ' + compte.user;
-    $('diffuser').hidden = !m.diffusion;
+    $('diffuser').hidden = !m.diffusion; $('voir-boite').hidden = !m.boite;
     window.bureau.save($('souvenir').checked ? compte : null);
     localiser();
-  } else if (m.t === 'enreg') signaler(m.actif);
+  } else if (m.t === 'suppr' || m.t === 'modif') {
+    const liste = fils.get(m.de) || [], x = liste.find(y => !y.moi && y.id === m.id);
+    if (x) { if (m.t === 'suppr') liste.splice(liste.indexOf(x), 1); else x.texte = m.texte + ' (modifié)'; dessiner(); badge(); }
+  } else if (m.t === 'boite') {
+    $('toutes').replaceChildren(...m.liste.map(x => {
+      const d = document.createElement('div'), b = document.createElement('button');
+      d.textContent = `${x.jour} · Anonyme : ${x.texte} `; b.textContent = '🗑';
+      b.onclick = () => { if (confirm('Supprimer cette suggestion ?')) dire({ t: 'sugg', action: 'retirer', n: x.n }); };
+      d.append(b); return d;
+    }));
+  }
+  else if (m.t === 'enreg') signaler(m.actif);
+  else if (m.t === 'droits' && ($('voir-boite').hidden = !m.boite, false)) {}
   else if (m.t === 'droits') $('diffuser').hidden = !m.diffusion;
   else if (m.t === 'annuaire') { annuaire = m.liste; liste(); }
   else if (m.t === 'info') alert(m.texte);
   else if (m.t === 'lu') { for (const x of fils.get(m.de) || []) if (m.ids.includes(x.id)) x.lu = true; if (m.de === actif) dessiner(); }
   else if (m.t === 'msg') {
     ajouter(m.de, { texte: (m.diffusion ? '📢 ' : '') + (m.texte || ''), fichier: m.fichier, id: m.id });
+    bip();
     if (m.diffusion) window.bureau.ring(true), setTimeout(() => appel?.entrant || window.bureau.ring(false), 2000);
   } else if (m.t === 'appel') {
     appel = { salle: m.salle, video: m.video, entrant: true };
@@ -91,7 +109,7 @@ function sonner(type) {
 }
 function montrer(qui, phase) {
   noterAppel(qui); $('appel').hidden = false; $('distants').classList.toggle('audio', !appel.video); $('qui').textContent = qui; $('phase').textContent = phase;
-  $('repondre').hidden = !appel.entrant; $('camera').hidden = $('local').hidden = !appel.video;
+  $('repondre').hidden = !appel.entrant; $('camera').hidden = $('local').hidden = !appel.video; $('b-gerer').hidden = !appel.initiateur;
   $('micro').textContent = 'Couper le micro'; $('camera').textContent = 'Couper la caméra';
 }
 async function capter() {
@@ -105,7 +123,7 @@ function pair(n) {
   const salle = appel.salle, pc = new RTCPeerConnection({ iceServers: ice }), v = document.createElement('video');
   const tuile = document.createElement('div'), etiquette = document.createElement('span');
   tuile.className = 'tuile'; etiquette.textContent = nomDe(n); v.autoplay = v.playsInline = true;
-  tuile.append(v, etiquette); $('distants').append(tuile);
+  tuile.append(v, etiquette); v.onresize = () => tuile.classList.toggle('img', v.videoWidth > 0); $('distants').append(tuile);
   tuile.dataset.n = n;
   flux.getTracks().forEach(t => pc.addTrack(t, flux));
   if (partage) { const s = pc.getSenders().find(x => x.track?.kind === 'video'); if (s) s.replaceTrack(partage); else pc.addTrack(partage, flux); }
@@ -209,7 +227,7 @@ function basculer(type, id, nom) {
 }
 
 /* Messagerie */
-function ouvrir(n) { actif = n; neufs.delete(n); $('titre').textContent = nomDe(n); liste(); dessiner(); }
+function ouvrir(n) { actif = n; neufs.delete(n); $('titre').textContent = $('nom-chat').textContent = nomDe(n); choisis.clear(); barre(); liste(); dessiner(); }
 function liste() {
   $('contacts').replaceChildren(...annuaire.filter(c => c.n !== compte.user).map(c => {
     const b = document.createElement('button');
@@ -221,7 +239,8 @@ function liste() {
 function dessiner() {
   $('fil').replaceChildren(...(fils.get(actif) || []).map(m => {
     const d = document.createElement('div'), f = m.fichier;
-    d.className = 'msg' + (m.moi ? ' moi' : '');
+    d.className = 'msg' + (m.moi ? ' moi' : '') + (choisis.has(m) ? ' choisi' : '');
+    d.onclick = e => { if (['A', 'AUDIO', 'VIDEO'].includes(e.target.tagName)) return; choisis.delete(m) || choisis.add(m); barre(); dessiner(); };
     const gps = (m.texte || '').match(/📍 (https:\/\/www\.openstreetmap\.org\/\S+)$/);
     if (gps) { const a = document.createElement('a'); a.href = gps[1]; a.target = '_blank'; a.textContent = '📍 Voir la position'; d.append(a); }
     else d.textContent = m.texte || '';
@@ -240,6 +259,7 @@ function ajouter(n, m) {
   if (!fils.has(n)) fils.set(n, []);
   m.h = new Date().toLocaleTimeString('fr', { hour: '2-digit', minute: '2-digit' });
   fils.get(n).push(m);
+  setTimeout(badge);
   if (n === actif) { dessiner(); setTimeout(marquerLu); } else if (!m.moi) { neufs.add(n); liste(); }
 }
 function envoyer(contenu) {
@@ -342,6 +362,8 @@ function marquerLu() {
   if (!actif || $('v-messages').hidden || document.hidden) return;
   const neufsLus = (fils.get(actif) || []).filter(m => !m.moi && m.id && !m.vu);
   if (neufsLus.length && dire({ t: 'lu', to: actif, ids: neufsLus.map(m => m.id) })) neufsLus.forEach(m => m.vu = true);
+  for (const m of fils.get(actif) || []) m.vu = true;
+  badge();
 }
 document.addEventListener('visibilitychange', marquerLu);
 
@@ -362,8 +384,8 @@ $('essai').onclick = () => { if (appel) return; sonner('entrant'); setTimeout(()
 $('reconnecter').onclick = () => { if (ws?.readyState === 1) ws.close(); else connecter(); };
 $('d-ok').onclick = () => {
   const [u, p, s] = ['d-user', 'd-pass', 'd-serveur'].map(i => $(i).value.trim());
-  if (!u || !p || !/^wss?:\/\/\S+$/.test(s)) return alert('Remplissez les trois cases. L’adresse commence par ws:// ou wss://');
-  $('user').value = u; $('pass').value = p; $('serveur').value = s; $('d-pass').value = '';
+  if (!u || !p || !s) return alert('Remplissez les trois cases. L’adresse commence par ws:// ou wss://');
+  $('user').value = u; $('pass').value = p; $('serveur').value = s; localStorage.setItem('lien', s); $('d-pass').value = '';
   if (ws) { ws.onclose = ws.onmessage = null; ws.close(); ws = null; }
   finir(); connecter();
 };
@@ -427,6 +449,88 @@ $('s-go').onclick = async () => {
   $('s-pass').value = '';
   alert(r.erreur || 'Serveur en marche sur ce PC.');
 };
+
+/* Sonnerie de message et nombre de non lus */
+function bip() {
+  const c = new AudioContext();
+  [880, 1320].forEach((f, i) => { const o = c.createOscillator(), g = c.createGain(), t = c.currentTime + i * 0.12; o.frequency.value = f; g.gain.setValueAtTime(0.2, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.3); o.connect(g).connect(c.destination); o.start(t); o.stop(t + 0.3); });
+  setTimeout(() => c.close(), 800);
+}
+function badge() {
+  const n = [...fils.values()].flat().filter(m => !m.moi && !m.vu).length, b = document.querySelector('[data-v=messages]');
+  if (n) b.dataset.n = n; else delete b.dataset.n;
+  const c = document.createElement('canvas'), g = c.getContext('2d');
+  c.width = c.height = 32; g.fillStyle = '#e53935'; g.arc(16, 16, 16, 0, 7); g.fill();
+  g.fillStyle = '#fff'; g.font = 'bold 18px sans-serif'; g.textAlign = 'center'; g.fillText(n > 99 ? '99' : n, 16, 22);
+  window.bureau.badge?.(c.toDataURL(), n);
+}
+
+/* Sélection, modification, suppression */
+const choisis = new Set();
+function barre() {
+  const t = [...choisis], m = t[0];
+  $('barre-sel').hidden = !t.length;
+  $('m-modif').hidden = !(t.length === 1 && m.moi && m.texte && !m.fichier && !m.lu);
+  $('m-tous').hidden = !t.every(x => x.moi && x.id);
+}
+function retirer() { fils.set(actif, (fils.get(actif) || []).filter(x => !choisis.has(x))); choisis.clear(); barre(); dessiner(); badge(); }
+$('m-non').onclick = () => { choisis.clear(); barre(); dessiner(); };
+$('m-moi').onclick = () => { if (confirm('Supprimer de votre appareil ?')) retirer(); };
+$('m-tous').onclick = () => {
+  if (!confirm('Supprimer pour tout le monde ?')) return;
+  if (![...choisis].every(x => dire({ t: 'suppr', to: actif, id: x.id }))) return alert('Serveur injoignable.');
+  retirer();
+};
+$('m-modif').onclick = () => {
+  const m = [...choisis][0], texte = $('texte').value.trim();
+  if (!texte) { $('texte').value = m.texte; $('texte').focus(); return alert('Corrigez le texte en bas, puis touchez à nouveau Modifier.'); }
+  if (dire({ t: 'modif', to: actif, id: m.id, texte })) { m.texte = texte; $('texte').value = ''; $('m-non').onclick(); }
+};
+
+/* Participants pendant la réunion (lanceur uniquement) */
+function gerer() {
+  $('liste-gerer').replaceChildren(...annuaire.filter(c => c.n !== compte.user && c.ligne).map(c => {
+    const b = document.createElement('button'), dedans = pairs.has(c.n);
+    b.textContent = `${dedans ? '➖ Retirer' : '➕ Ajouter'} ${nomDe(c.n)}`;
+    b.onclick = () => { if (appel?.salle) dire({ t: dedans ? 'retirer' : 'ajouter', salle: appel.salle, to: c.n }); $('gerer').hidden = true; };
+    return b;
+  }));
+  $('gerer').hidden = false;
+}
+$('b-gerer').onclick = gerer;
+$('gerer-fin').onclick = () => { $('gerer').hidden = true; };
+
+/* Boîte à suggestions anonyme */
+const miennes = () => { try { return JSON.parse(localStorage.getItem('sugg')) || []; } catch { return []; } };
+function mesSuggestions(liste = miennes()) {
+  localStorage.setItem('sugg', JSON.stringify(liste));
+  $('mes-sugg').replaceChildren(...liste.map(x => {
+    const d = document.createElement('div'); d.textContent = x.texte + ' ';
+    for (const [icone, action] of [['✏️', 'modifier'], ['🗑', 'supprimer']]) {
+      const b = document.createElement('button'); b.textContent = icone; d.append(b);
+      b.onclick = () => {
+        const texte = $('sugg').value.trim();
+        if (action === 'modifier' && !texte) { $('sugg').value = x.texte; return alert('Corrigez le texte en haut, puis touchez à nouveau ✏️.'); }
+        if (!dire({ t: 'sugg', action, id: x.id, texte })) return alert('Serveur injoignable.');
+        if (action === 'modifier') { x.texte = texte; $('sugg').value = ''; }
+        mesSuggestions(action === 'supprimer' ? liste.filter(y => y !== x) : liste);
+      };
+    }
+    return d;
+  }));
+}
+mesSuggestions();
+$('sugg-go').onclick = () => {
+  const texte = $('sugg').value.trim(), id = crypto.getRandomValues(new Uint32Array(4)).join('-');
+  if (!texte) return;
+  if (!dire({ t: 'sugg', action: 'envoyer', id, texte })) return alert('Serveur injoignable.');
+  $('sugg').value = ''; mesSuggestions([...miennes(), { id, texte }]);
+};
+$('voir-boite').onclick = () => dire({ t: 'boite' });
+
+/* Lien du serveur distant mémorisé */
+$('serveur').value = localStorage.getItem('lien') || '';
+$('entrer').addEventListener('click', () => localStorage.setItem('lien', $('serveur').value.trim()));
 
 /* Boutons */
 async function administrer() {
