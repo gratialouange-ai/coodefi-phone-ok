@@ -94,6 +94,12 @@ input,button{transition:transform .12s,box-shadow .2s,filter .2s}button:hover{fi
 #distants.audio{background:url(logo.png) center/min(45vw,200px) no-repeat}#distants.audio .tuile{background:none;border:0}.audio .tuile:not(.img) video{position:absolute;opacity:0;width:1px!important;height:1px!important}
 textarea{width:100%;border-radius:.6rem;padding:.5rem}#mes-sugg div,#toutes div{background:#ffffff1a;border-radius:.6rem;padding:.4rem;margin-top:.3rem;font-size:.85rem}
 #liste-groupe,#liste-gerer{width:100%;max-width:420px;display:flex;flex-direction:column;gap:.4rem}
+.avis-bulle{position:fixed;inset:auto auto 1rem 50%;transform:translateX(-50%);background:#0b2f7a;color:#fff;border:2px solid #ffc814;border-radius:1rem;padding:.7rem 1rem;max-width:90vw}.dlg{border:3px solid #ffc814;border-radius:1rem;background:#0b2f7a;color:#fff;max-width:90vw;margin:auto;padding:1rem}.dlg::backdrop{background:#0009}.dlg button{margin:.8rem .4rem 0 0;padding:.6rem 1rem;border-radius:.6rem;background:#ffc814;color:#061c4d;border:0;font-weight:700}
+.coffre{width:100%;max-width:460px;display:flex;flex-direction:column;gap:.5rem;padding:1rem;border:4px solid #ffc814;border-top-width:18px;border-radius:14px 14px 28px 28px;background:linear-gradient(#1550c4,#08215c);box-shadow:0 14px 30px #000a,inset 0 0 30px #0006}
+.fente{width:55%;height:.7rem;margin:0 auto;background:#02091f;border-radius:1rem;box-shadow:inset 0 3px 4px #000,0 1px 0 #ffffff66}.coffre h2{text-align:center;font-size:1.2rem}
+.lettre{background:#fff;color:#061c4d;border-radius:.6rem;padding:.5rem;margin-top:.4rem;overflow-wrap:anywhere}.lettre button{background:#0b2f7a;margin:.3rem .3rem 0 0}.lettre a{color:#1550c4}
+#mes-sugg .lettre,#toutes .lettre{background:#fff;color:#061c4d}#mes-sugg .lettre div,#toutes .lettre div{background:#eef3ff}
+#boite textarea{color:#061c4d;background:#fff}#ouvrir-boite{border:2px solid #ffc814;border-top-width:7px;flex:none}
 </style></head><body>
 <section id="connexion">
   <img class="logo" src="logo.png" alt="Logo Coopec-COODEFI"><div class="marque">COODEFI <b>PHONE</b></div><p class="slogan" id="slogan"></p>
@@ -117,7 +123,6 @@ textarea{width:100%;border-radius:.6rem;padding:.5rem}#mes-sugg div,#toutes div{
     <label>🔔 Volume de la sonnerie <input type="range" id="volume" min="0" max="1" step="0.1"></label><button id="essai">🎵 Tester la sonnerie</button>
     <details><summary>🛰 Serveur distant</summary><input id="d-user" placeholder="Nom d'utilisateur" autocapitalize="off"><input id="d-pass" type="password" placeholder="Mot de passe"><input id="d-serveur" placeholder="Adresse : ws://100.x.y.z:3000"><button class="or" id="d-ok">Enregistrer et connecter</button></details>
     <details><summary>🖥 Serveur sur ce PC</summary><input id="s-pass" type="password" placeholder="Mot de passe administrateur"><button class="or" id="s-go">▶ Lancer le serveur</button></details>
-    <details><summary>💡 Boîte à suggestions (anonyme)</summary><textarea id="sugg" rows="3" maxlength="2000"></textarea><button class="or" id="sugg-go">Envoyer anonymement</button><div id="mes-sugg"></div><button id="voir-boite" hidden>📥 Voir la boîte</button><div id="toutes"></div></details>
     <details><summary>🕘 Historique des appels</summary><div id="histo"></div><button id="vider">🗑 Effacer l'historique</button></details>
     <details><summary>👨‍💻 Développeur</summary><p>KAMBALE LOUANGE GRATIA<br>📞 +243974884993<br>✉️ gratialouange@gmail.com</p></details>
   </div>
@@ -131,6 +136,7 @@ textarea{width:100%;border-radius:.6rem;padding:.5rem}#mes-sugg div,#toutes div{
     <div id="apercu" hidden><audio id="ecoute" controls></audio><button id="jeter">🗑 Supprimer</button><button class="or" id="envoyer-vocal">Envoyer le vocal</button></div>
     <div class="saisie"><button id="emoji">😊</button><button id="joindre">📎</button><input id="texte" placeholder="Écrire un message…"><button class="or" id="envoyer">➤</button><button class="or" id="vocal">🎤</button></div>
     <input type="file" id="fichier" hidden multiple><input type="file" id="dossier" hidden webkitdirectory></div>
+  <button id="ouvrir-boite">📮 Boîte anonyme</button>
   <div class="rang"><button class="or" id="audio">Appel audio</button><button class="or" id="video">Appel vidéo</button></div>
   <small>Position et consommation visibles par l'administrateur.</small>
   <div class="credit">Developed by LOUANGE Gratia</div>
@@ -139,6 +145,13 @@ textarea{width:100%;border-radius:.6rem;padding:.5rem}#mes-sugg div,#toutes div{
   <div class="barre"><button class="or" id="lancer-audio">Lancer en audio</button><button class="or" id="lancer-video">Lancer en vidéo</button><button id="annuler-choix">Annuler</button></div></div>
 <div class="couvre" id="gerer" hidden><h2>Participants</h2><div id="liste-gerer"></div><button id="gerer-fin">Fermer</button></div>
 <div class="couvre" id="groupe" hidden><h2>Groupe</h2><div id="liste-groupe"></div><button id="groupe-fin">Fermer</button></div>
+<div class="couvre" id="boite" hidden><div class="coffre"><div class="fente"></div><h2>📮 Boîte anonyme</h2>
+  <textarea id="sugg" rows="4" maxlength="2000" placeholder="Votre message anonyme"></textarea><p id="etat-boite"></p>
+  <div class="rang"><button id="sugg-image">🖼 Photo/vidéo</button><button id="sugg-vocal">🎤 Vocal</button><button id="sugg-doc">📄 Fichier</button></div>
+  <input type="file" id="sugg-img" accept="image/*,video/*" hidden><input type="file" id="sugg-fic" hidden>
+  <button class="or" id="sugg-go">📮 Déposer</button><button id="sugg-annuler" hidden>Annuler la modification</button>
+  <div id="mes-sugg"></div><button id="voir-boite" hidden>📥 Ouvrir la boîte (autorisé)</button><div id="toutes"></div></div>
+  <button id="boite-fin">Fermer</button></div>
 <div class="couvre" id="photo" hidden><video id="viseur" autoplay playsinline muted></video><div class="barre"><button class="or" id="capturer">Capturer et envoyer</button><button id="fermer-photo">Annuler</button></div></div>
 <div id="appel" hidden><p class="avis" id="avis-appel" hidden>🔴 Appel enregistré</p><div id="chat" hidden><button id="chat-fermer">✕ Fermer les messages</button><div id="chat-fil"></div><div class="saisie"><input id="chat-texte" placeholder="Message à la réunion"><button class="or" id="chat-envoyer">➤</button></div></div>
   <h2 id="qui"></h2><p id="phase"></p><div id="distants"></div><video id="local" autoplay playsinline muted></video>

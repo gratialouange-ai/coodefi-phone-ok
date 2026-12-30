@@ -10,6 +10,7 @@ table,svg{background:#0a1a44!important;border:1px solid #00d4ff55;border-radius:
 input,button{background:#0a1a44;color:#e6efff;border-color:#00d4ff66}button.or,nav button.actif{color:#061c4d}
 svg rect{animation:grandir .8s ease-out}@keyframes grandir{from{opacity:0}}svg polyline{stroke:#00d4ff;filter:drop-shadow(0 0 6px #00d4ff)}
 #tuiles div{background:linear-gradient(150deg,#1550c4,#06143a);border:1px solid #00d4ff;box-shadow:0 0 18px #00d4ff44}
+.avis-bulle{position:fixed;inset:auto auto 1rem 50%;transform:translateX(-50%);background:#0b2f7a;color:#fff;border:2px solid #ffc814;border-radius:1rem;padding:.7rem 1rem;max-width:90vw}.dlg{border:3px solid #ffc814;border-radius:1rem;background:#0b2f7a;color:#fff;max-width:90vw;margin:auto;padding:1rem}.dlg::backdrop{background:#0009}.dlg button{margin:.8rem .4rem 0 0;padding:.6rem 1rem;border-radius:.6rem;background:#ffc814;color:#061c4d;border:0;font-weight:700}
 </style></head><body>
 <header><b>Administration COODEFI PHONE</b><nav id="nav" hidden></nav></header><main>
 <div id="porte"><input id="admin" type="password" placeholder="Mot de passe administrateur"><button onclick="oeil('admin')">👁</button><button class="or" id="ouvrir">Ouvrir</button></div>
@@ -23,7 +24,21 @@ svg rect{animation:grandir .8s ease-out}@keyframes grandir{from{opacity:0}}svg p
 <section id="enreg" hidden><button class="or" id="bascule"></button><p>Les utilisateurs voient un avis rouge quand l’enregistrement est actif. Informez le personnel.</p><div id="lecteur"></div><h3>Appels enregistrés</h3><table id="rec-appels"></table><h3>Messages archivés</h3><button id="vider-msg">🗑 Supprimer les messages archivés</button><table id="rec-msg"></table></section>
 <section id="positions" hidden><div id="carte"></div></section>
 </main><script>
-const $=i=>document.getElementById(i);let cle='',etat,carte,reperes,cadre=false;
+const $=i=>document.getElementById(i);
+/* Messages dans la page : les fenêtres natives bloquaient la saisie sous Windows */
+function alert(msg) {
+  const d = document.createElement('div'); d.className = 'avis-bulle'; d.setAttribute('popover', 'manual'); d.textContent = msg;
+  document.body.append(d); d.showPopover?.(); setTimeout(() => d.remove(), 4500);
+}
+function confirmer(msg) {
+  return new Promise(ok => {
+    const d = document.createElement('dialog'), p = document.createElement('p'); d.className = 'dlg'; p.textContent = msg; d.append(p);
+    for (const [t, v] of [['✔ Confirmer', 'oui'], ['Annuler', '']]) { const b = document.createElement('button'); b.textContent = t; b.onclick = () => d.close(v); d.append(b); }
+    d.onclose = () => { ok(d.returnValue === 'oui'); d.remove(); };
+    document.body.append(d); d.showModal();
+  });
+}
+let cle='',etat,carte,reperes,cadre=false;
 async function api(url,method='GET',corps){
   const r=await fetch(url,{method,headers:{'X-Admin':encodeURIComponent(cle)},body:corps&&JSON.stringify(corps)});
   const d=await r.json();if(!r.ok){$('info').textContent=d.erreur;throw Error(d.erreur)}return d;
@@ -40,9 +55,9 @@ const colonnes=['Date','Appelant','Destinataires','Type','Statut','Durée'];
 function dessiner(){
   const u=etat.users,total=u.reduce((s,x)=>s+x.env+x.recu,0);
   $('tuiles').replaceChildren(...[[u.filter(x=>x.ligne).length+' / '+u.length,'utilisateurs en ligne'],[etat.actifs.length,'appels en cours'],[etat.appels.filter(a=>new Date(a.debut).toDateString()===new Date().toDateString()).length,'appels aujourd’hui'],[taille(total),'volume du jour']].map(([v,t])=>el('div',[el('b',String(v)),t])));
-  table('actifs',['Début','Appelant','En ligne','Sonne chez','Type',''],etat.actifs.map(a=>[quand(a.debut),a.de,a.membres.join(', '),a.invites.join(', '),a.video?'Vidéo':'Audio',bouton('Couper',async()=>{if(confirm('Couper cet appel ?')){await api('/api/couper/'+a.id,'POST');charger()}})]));
+  table('actifs',['Début','Appelant','En ligne','Sonne chez','Type',''],etat.actifs.map(a=>[quand(a.debut),a.de,a.membres.join(', '),a.invites.join(', '),a.video?'Vidéo':'Audio',bouton('Couper',async()=>{if(await confirmer('Couper cet appel ?')){await api('/api/couper/'+a.id,'POST');charger()}})]));
   table('users',['Utilisateur','Nom complet','État','Message à tous','Actions'],u.map(x=>{const c=bouton(x.diffusion?'✔ Autorisé — Retirer':'Autoriser',()=>changer('POST',{n:x.n,diffusion:!x.diffusion}));if(x.diffusion)c.className='or';
-    return[x.n,el('span',[x.nom||'—',bouton('Modifier',()=>{const nom=$('nom').value.trim();if(!nom){$('info').textContent='Tapez le nom dans la case Nom complet en haut, puis recliquez sur Modifier.';$('nom').focus();return}if(!confirm('Accepter la modification du nom de '+x.n+' ?'))return;$('nom').value='';changer('POST',{n:x.n,nom})})]),x.ligne?'✅ En ligne':'❌ Hors ligne',c,el('span',[bouton('Changer le mot de passe',()=>{const mdp=$('mdp').value;if(!mdp){$('info').textContent='Tapez le nouveau mot de passe dans la case Mot de passe en haut, puis recliquez.';$('mdp').focus();return}if(!confirm('Accepter le nouveau mot de passe de '+x.n+' ?'))return;$('mdp').value='';changer('POST',{n:x.n,mdp})}),bouton(x.boite?'💡 Boîte : retirer':'💡 Autoriser la boîte',()=>changer('POST',{n:x.n,boite:!x.boite})),bouton('Supprimer',()=>{if(confirm('Supprimer '+x.n+' ?'))changer('DELETE',{n:x.n})})])]}));
+    return[x.n,el('span',[x.nom||'—',bouton('Modifier',async ()=>{const nom=$('nom').value.trim();if(!nom){$('info').textContent='Tapez le nom dans la case Nom complet en haut, puis recliquez sur Modifier.';$('nom').focus();return}if(!await confirmer('Accepter la modification du nom de '+x.n+' ?'))return;$('nom').value='';changer('POST',{n:x.n,nom})})]),x.ligne?'✅ En ligne':'❌ Hors ligne',c,el('span',[bouton('Changer le mot de passe',async ()=>{const mdp=$('mdp').value;if(!mdp){$('info').textContent='Tapez le nouveau mot de passe dans la case Mot de passe en haut, puis recliquez.';$('mdp').focus();return}if(!await confirmer('Accepter le nouveau mot de passe de '+x.n+' ?'))return;$('mdp').value='';changer('POST',{n:x.n,mdp})}),bouton(x.boite?'💡 Boîte : retirer':'💡 Autoriser la boîte',()=>changer('POST',{n:x.n,boite:!x.boite})),bouton('Supprimer',async ()=>{if(await confirmer('Supprimer '+x.n+' ?'))changer('DELETE',{n:x.n})})])]}));
   table('journal',colonnes,lignesAppels());
   const max=Math.max(1,...u.map(x=>x.env+x.recu));
   table('conso',['Utilisateur','Débit d’appel actuel','Envoyé','Reçu','Part'],[...u].sort((a,b)=>b.env+b.recu-a.env-a.recu).map(x=>{const m=el('meter');m.max=max;m.value=x.env+x.recu;return[x.n,x.kbps+' kbit/s',taille(x.env),taille(x.recu),m]}));
@@ -65,7 +80,7 @@ function graphiques(){
   barres('g-jours',[6,5,4,3,2,1,0].map(k=>{const d=new Date(Date.now()-k*864e5);return[d.toLocaleDateString('fr'),etat.appels.filter(a=>new Date(a.debut).toDateString()===d.toDateString()).length]}),String);
   barres('g-statut',['terminé','manqué','indisponible','en cours'].map(t=>[t,etat.appels.filter(a=>a.statut===t).length]),String);
 }
-const couper=async id=>{if(confirm('Annuler cet appel ?')){await api('/api/couper/'+id,'POST');charger()}};
+const couper=async id=>{if(await confirmer('Annuler cet appel ?')){await api('/api/couper/'+id,'POST');charger()}};
 function circulation(){
   const liens=[...etat.actifs.flatMap(a=>[...a.membres,...a.invites].filter(v=>v!==a.de).map(v=>({de:a.de,vers:v,type:a.invites.includes(v)?'sonne':'appel',id:a.id}))),...etat.flux];
   const de=[...new Set(liens.map(l=>l.de))],vers=[...new Set(liens.map(l=>l.vers))],h=Math.max(de.length,vers.length,3)*50+30;
@@ -88,7 +103,7 @@ async function fichier(f,nom,lire){
 }
 function archives(){
   $('bascule').textContent=etat.enreg?'⏹ Arrêter l’enregistrement':'⏺ Activer l’enregistrement';
-  table('rec-appels',['Date','Appelant','Destinataires','Actions'],etat.appels.filter(a=>a.fichier).map(a=>[quand(a.debut),qui(a.de),a.vers.map(qui).join(', '),el('span',[bouton('▶ Voir',()=>fichier(a.fichier,'',true)),bouton('⬇',()=>fichier(a.fichier,a.fichier)),bouton('🗑',async()=>{if(confirm('Supprimer cet enregistrement ?')){await api('/api/effacer','POST',{f:a.fichier});charger()}})])]));
+  table('rec-appels',['Date','Appelant','Destinataires','Actions'],etat.appels.filter(a=>a.fichier).map(a=>[quand(a.debut),qui(a.de),a.vers.map(qui).join(', '),el('span',[bouton('▶ Voir',()=>fichier(a.fichier,'',true)),bouton('⬇',()=>fichier(a.fichier,a.fichier)),bouton('🗑',async()=>{if(await confirmer('Supprimer cet enregistrement ?')){await api('/api/effacer','POST',{f:a.fichier});charger()}})])]));
   table('rec-msg',['Date','De','Vers','Message','Fichier'],etat.archive.map(m=>[quand(m.t),qui(m.de),m.vers==='tous'?'Tous':qui(m.vers),m.texte||'',m.fichier?bouton('⬇ '+m.nom,()=>fichier(m.fichier,m.nom)):'']));
 }
 function situer(){
@@ -106,15 +121,15 @@ for(const [id,t] of [['bord','Tableau de bord'],['utilisateurs','Utilisateurs'],
 $('ouvrir').onclick=async()=>{cle=$('admin').value;$('info').textContent='';await charger();$('porte').hidden=true;$('nav').hidden=false;voir('bord');setInterval(charger,5000)};
 $('creer').onclick=async()=>{await changer('POST',{n:$('n').value.trim(),nom:$('nom').value,mdp:$('mdp').value,nouveau:true});$('nom').value='';$('mdp').value=''};
 const oeil=id=>{$(id).type=$(id).type==='password'?'text':'password'};
-$('effacer-flux').onclick=async()=>{if(confirm('Supprimer toutes les anciennes circulations ?')){await api('/api/flux/effacer','POST');charger()}};
-$('changer-admin').onclick=async()=>{const mdp=$('nadmin').value;if(!confirm('Accepter le nouveau mot de passe administrateur ?'))return;await api('/api/admin','POST',{mdp});cle=mdp;$('nadmin').value='';$('info').textContent='Mot de passe administrateur modifié.'};
+$('effacer-flux').onclick=async()=>{if(await confirmer('Supprimer toutes les anciennes circulations ?')){await api('/api/flux/effacer','POST');charger()}};
+$('changer-admin').onclick=async()=>{const mdp=$('nadmin').value;if(!await confirmer('Accepter le nouveau mot de passe administrateur ?'))return;await api('/api/admin','POST',{mdp});cle=mdp;$('nadmin').value='';$('info').textContent='Mot de passe administrateur modifié.'};
 $('bascule').onclick=async()=>{await api('/api/enreg','POST',{actif:!etat.enreg});charger()};
-$('vider-msg').onclick=async()=>{if(confirm('Supprimer tous les messages archivés ?')){await api('/api/effacer','POST',{messages:true});charger()}};
+$('vider-msg').onclick=async()=>{if(await confirmer('Supprimer tous les messages archivés ?')){await api('/api/effacer','POST',{messages:true});charger()}};
 $('modifier').onclick=async()=>{
   const n=$('n').value.trim(),nom=$('nom').value.trim(),mdp=$('mdp').value;
   if(!etat.users.some(x=>x.n===n)){$('info').textContent='Utilisateur introuvable : '+n;return}
   if(!nom&&!mdp){$('info').textContent='Saisissez le nouveau nom complet ou le nouveau mot de passe.';return}
-  if(!confirm('Accepter la modification de '+n+' ?'))return;
+  if(!await confirmer('Accepter la modification de '+n+' ?'))return;
   await changer('POST',{n,...(nom&&{nom}),...(mdp&&{mdp})});if(!$('info').textContent){$('info').textContent='✅ '+n+' modifié.';$('n').value=$('nom').value=$('mdp').value=''}
 };
 $('filtre').oninput=()=>table('journal',colonnes,lignesAppels());

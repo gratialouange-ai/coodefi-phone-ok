@@ -36,7 +36,7 @@ const DEPOT = path.join(DOSSIER, 'depot'), jetons = new Map();
 fs.mkdirSync(DEPOT, { recursive: true });
 const TYPES = { '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.mp3': 'audio/mpeg', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.pdf': 'application/pdf' };
 const estDepot = x => /^\/depot\/[\w-]+(\.\w{1,8})?$/.test(x);
-setInterval(() => { for (const f of fs.readdirSync(DEPOT)) { const p = path.join(DEPOT, f); if (Date.now() - fs.statSync(p).mtimeMs > 30 * 864e5) fs.rmSync(p, { force: true }); } }, 3600e3);
+setInterval(() => { for (const f of fs.readdirSync(DEPOT)) { const p = path.join(DEPOT, f); if (Date.now() - fs.statSync(p).mtimeMs > 30 * 864e5 && !(db.boite || []).some(x => x.fichier?.url === '/depot/' + f)) fs.rmSync(p, { force: true }); } }, 3600e3);
 function depot(req, res) {
   const url = new URL(req.url, 'http://x'), cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'X-Jeton, Content-Type', 'Access-Control-Allow-Methods': 'POST', 'X-Content-Type-Options': 'nosniff' };
   const fin = (code, corps = '') => { res.writeHead(code, cors); res.end(corps); };
@@ -175,13 +175,15 @@ function traiter(u, m) {
   } else if (m.t === 'sugg' || m.t === 'boite') {
     // Aucun auteur n'est enregistré : seul l'expéditeur connaît la clé « id » de sa suggestion
     db.boite ||= [];
-    const liste = () => ({ t: 'boite', liste: db.boite.map(({ n, texte, jour }) => ({ n, texte, jour })).reverse() });
+    const liste = () => ({ t: 'boite', liste: db.boite.map(({ n, texte, jour, fichier }) => ({ n, texte, jour, fichier })).reverse() });
     if (m.t === 'sugg') {
       const texte = String(m.texte || '').slice(0, 2000), x = db.boite.find(y => y.cle === m.id);
-      if (m.action === 'envoyer' && texte && !x) db.boite.push({ n: crypto.randomUUID(), cle: String(m.id).slice(0, 60), texte, jour: jour() });
-      else if (m.action === 'modifier' && x && texte) x.texte = texte;
-      else if (m.action === 'supprimer' && x) db.boite.splice(db.boite.indexOf(x), 1);
-      else if (m.action === 'retirer' && db.users[u].boite) db.boite = db.boite.filter(y => y.n !== m.n);
+      const fichier = m.fichier && estDepot(String(m.fichier.url)) ? { url: m.fichier.url, nom: String(m.fichier.nom).slice(0, 80) } : undefined;
+      const oter = y => y?.fichier && fs.rmSync(path.join(DEPOT, path.basename(y.fichier.url)), { force: true });
+      if (m.action === 'envoyer' && (texte || fichier) && !x) db.boite.push({ n: crypto.randomUUID(), cle: String(m.id).slice(0, 60), texte, fichier, jour: jour() });
+      else if (m.action === 'modifier' && x && (texte || fichier)) { if (x.fichier?.url !== fichier?.url) oter(x); x.texte = texte; x.fichier = fichier; }
+      else if (m.action === 'supprimer' && x) { oter(x); db.boite.splice(db.boite.indexOf(x), 1); }
+      else if (m.action === 'retirer' && db.users[u].boite) oter(db.boite.find(y => y.n === m.n)), db.boite = db.boite.filter(y => y.n !== m.n);
       db.boite = db.boite.slice(-2000); sauver();
     }
     if (db.users[u].boite && (m.t === 'boite' || m.action === 'retirer')) envoyer(u, liste());
